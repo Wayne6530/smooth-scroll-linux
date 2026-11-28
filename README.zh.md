@@ -126,6 +126,7 @@ DEB 和 RPM 安装包会自动启动服务并启用开机自启。
 - **CLI 工具**（`extensions/cli`）：用于读取守护进程状态、停止当前惯性滚动、请求切换运行时 profile 的终端命令。
 - **GNOME Shell 扩展**（`extensions/gnome`）：为 GNOME 提供指针旁状态指示、离开窗口刹车，以及按窗口规则选择 profile。
 - **KDE Plasma KWin effect**（`extensions/kde`）：为 KDE Plasma 提供指针旁状态指示、离开窗口刹车、按应用规则选择 profile，以及基于窗口拾取的规则配置工具。
+- **KDE Plasma 设置页**（`extensions/kde-setting`）：独立的系统设置模块，用于编辑守护进程配置并启动、停止或设置后台服务开机自启。
 
 ![GNOME 指针旁状态指示](web/assets/pointer-side-indicators.svg)
 

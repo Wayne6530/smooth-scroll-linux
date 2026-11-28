@@ -133,6 +133,9 @@ Current extensions:
 - **KDE Plasma KWin effect** (`extensions/kde`): pointer-side indicators,
   pointer-leave braking, per-application profile rules, and a
   window-based rule picker for KDE Plasma.
+- **KDE Plasma settings page** (`extensions/kde-setting`): a standalone
+  System Settings module for editing the daemon configuration and starting,
+  stopping, or enabling the background service.
 
 ![GNOME pointer-side indicators](web/assets/pointer-side-indicators.svg)
 
