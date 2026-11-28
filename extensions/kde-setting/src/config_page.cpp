@@ -78,6 +78,126 @@ QStringList pointerButtonLabels()
   };
 }
 
+bool isKeyboardKeyField(const QString& key)
+{
+  return key == QStringLiteral("keyboard_braking_keys")
+         || key == QStringLiteral("keyboard_passthrough_keys");
+}
+
+struct KeyboardKeyLabel
+{
+  int code;
+  const char* label;
+};
+
+// Keep this in sync with the key code reference in config/smooth-scroll.toml.
+// The label doubles as the translation msgid so the name and its code are
+// always translated as one unit, exactly like pointerButtonLabels().
+const KeyboardKeyLabel keyboardKeyLabels[] = {
+    {1, "Esc (1)"},
+    {14, "Backspace (14)"},
+    {15, "Tab (15)"},
+    {28, "Enter (28)"},
+    {29, "Left Ctrl (29)"},
+    {42, "Left Shift (42)"},
+    {54, "Right Shift (54)"},
+    {56, "Left Alt (56)"},
+    {57, "Space (57)"},
+    {58, "Caps Lock (58)"},
+    {59, "F1 (59)"},
+    {60, "F2 (60)"},
+    {61, "F3 (61)"},
+    {62, "F4 (62)"},
+    {63, "F5 (63)"},
+    {64, "F6 (64)"},
+    {65, "F7 (65)"},
+    {66, "F8 (66)"},
+    {67, "F9 (67)"},
+    {68, "F10 (68)"},
+    {69, "Num Lock (69)"},
+    {70, "Scroll Lock (70)"},
+    {87, "F11 (87)"},
+    {88, "F12 (88)"},
+    {97, "Right Ctrl (97)"},
+    {100, "Right Alt (100)"},
+    {102, "Home (102)"},
+    {103, "Up (103)"},
+    {104, "Page Up (104)"},
+    {105, "Left Arrow (105)"},
+    {106, "Right Arrow (106)"},
+    {107, "End (107)"},
+    {108, "Down (108)"},
+    {109, "Page Down (109)"},
+    {110, "Insert (110)"},
+    {111, "Delete (111)"},
+    {113, "Mute (113)"},
+    {114, "Volume Down (114)"},
+    {115, "Volume Up (115)"},
+    {125, "Left Meta (125)"},
+    {126, "Right Meta (126)"},
+};
+
+QString keyboardKeyLabel(int code)
+{
+  for (const KeyboardKeyLabel& entry : keyboardKeyLabels)
+  {
+    if (entry.code == code)
+      return i18nd("smooth-scroll-settings", entry.label);
+  }
+  return QString::number(code);
+}
+
+QString displayKeyArray(const QVariantList& values)
+{
+  QStringList parts;
+  for (const QVariant& value : values)
+    parts.push_back(keyboardKeyLabel(value.toInt()));
+  return parts.join(QStringLiteral(", "));
+}
+
+// Accepts both the plain integer form ("42, 54") and the labelled form
+// ("Left Shift (42), Right Shift (54)"), including a mix of the two. Key names
+// are not validated: the label of a code may differ between translations, so
+// only the bracketed code is significant.
+bool parseKeyArray(const QString& text, QVariantList* values)
+{
+  values->clear();
+  const QString trimmed = text.trimmed();
+  if (trimmed.isEmpty())
+    return true;
+
+  const QStringList segments = trimmed.split(QRegularExpression(QStringLiteral("[,，]")),
+                                             Qt::SkipEmptyParts);
+  const QRegularExpression labelled(QStringLiteral("^(.+?)[(（]\\s*(-?[0-9]+)\\s*[)）]$"));
+  for (const QString& segment : segments)
+  {
+    const QString part = segment.trimmed();
+    if (part.isEmpty())
+      continue;
+    const QRegularExpressionMatch match = labelled.match(part);
+    if (match.hasMatch())
+    {
+      bool ok = false;
+      const int code = match.captured(2).toInt(&ok);
+      if (!ok)
+        return false;
+      values->push_back(code);
+      continue;
+    }
+    const QStringList numbers = part.split(QRegularExpression(QStringLiteral("\\s+")),
+                                            Qt::SkipEmptyParts);
+    for (const QString& numberText : numbers)
+    {
+      bool ok = false;
+      const int code = numberText.toInt(&ok);
+      if (!ok)
+        return false;
+      values->push_back(code);
+    }
+  }
+  return true;
+}
+
 QStringList enumLabels(const FieldMeta& meta)
 {
   if (isPointerButtonField(meta.key) && meta.enumValues.size() == 6)
@@ -700,7 +820,9 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
   }
   else if (meta.type == QStringLiteral("int-array"))
   {
-    editor->setPlaceholderText(QStringLiteral("0, 1, 2"));
+    editor->setPlaceholderText(isKeyboardKeyField(meta.key)
+                                   ? displayKeyArray(QVariantList{42, 54})
+                                   : QStringLiteral("0, 1, 2"));
   }
   connect(editor, &QLineEdit::textChanged, this, [this, fieldIndex, editor] {
     if (m_loading)
@@ -722,6 +844,23 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       emit dirtyChanged(true);
     }
   });
+  if (isKeyboardKeyField(meta.key))
+  {
+    // Rewrite the text with canonical key labels only when editing ends, so the
+    // cursor never jumps while the user is typing.
+    connect(editor, &QLineEdit::editingFinished, this, [this, fieldIndex, editor] {
+      if (m_loading)
+        return;
+      QVariant value;
+      if (!editorValue(fieldIndex, &value))
+        return;
+      const QString canonical = displayKeyArray(value.toList());
+      if (canonical == editor->text())
+        return;
+      QSignalBlocker blocker(editor);
+      editor->setText(canonical);
+    });
+  }
   return editor;
 }
 
@@ -783,6 +922,13 @@ bool ConfigPage::editorValue(int fieldIndex, QVariant* value) const
   if (meta.type == QStringLiteral("int-array"))
   {
     QVariantList values;
+    if (isKeyboardKeyField(meta.key))
+    {
+      if (!parseKeyArray(text, &values))
+        return false;
+      *value = values;
+      return true;
+    }
     if (!text.isEmpty())
     {
       const QStringList parts = text.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
@@ -877,7 +1023,8 @@ void ConfigPage::applyDocumentToEditors()
       auto* line = static_cast<QLineEdit*>(editor);
       QSignalBlocker blocker(editor);
       if (type == QStringLiteral("int-array"))
-        line->setText(displayArray(value.toList()));
+        line->setText(isKeyboardKeyField(field.meta.key) ? displayKeyArray(value.toList())
+                                                         : displayArray(value.toList()));
       else if (type == QStringLiteral("hid-device-list"))
         line->setText(displayDevices(value.toList()));
       else

@@ -330,3 +330,128 @@ msgstr "侧键(275)"
 
 msgid "Extra (276)"
 msgstr "额外键(276)"
+
+# Keyboard key labels for the keyboard binding fields. The label keeps the raw
+# key code so it can be edited as an integer list.
+msgid "Esc (1)"
+msgstr "Esc(1)"
+
+msgid "Backspace (14)"
+msgstr "退格(14)"
+
+msgid "Tab (15)"
+msgstr "Tab(15)"
+
+msgid "Enter (28)"
+msgstr "回车(28)"
+
+msgid "Left Ctrl (29)"
+msgstr "左 Ctrl(29)"
+
+msgid "Left Shift (42)"
+msgstr "左 Shift(42)"
+
+msgid "Right Shift (54)"
+msgstr "右 Shift(54)"
+
+msgid "Left Alt (56)"
+msgstr "左 Alt(56)"
+
+msgid "Space (57)"
+msgstr "空格(57)"
+
+msgid "Caps Lock (58)"
+msgstr "大写锁定(58)"
+
+msgid "F1 (59)"
+msgstr "F1(59)"
+
+msgid "F2 (60)"
+msgstr "F2(60)"
+
+msgid "F3 (61)"
+msgstr "F3(61)"
+
+msgid "F4 (62)"
+msgstr "F4(62)"
+
+msgid "F5 (63)"
+msgstr "F5(63)"
+
+msgid "F6 (64)"
+msgstr "F6(64)"
+
+msgid "F7 (65)"
+msgstr "F7(65)"
+
+msgid "F8 (66)"
+msgstr "F8(66)"
+
+msgid "F9 (67)"
+msgstr "F9(67)"
+
+msgid "F10 (68)"
+msgstr "F10(68)"
+
+msgid "Num Lock (69)"
+msgstr "数字锁定(69)"
+
+msgid "Scroll Lock (70)"
+msgstr "滚动锁定(70)"
+
+msgid "F11 (87)"
+msgstr "F11(87)"
+
+msgid "F12 (88)"
+msgstr "F12(88)"
+
+msgid "Right Ctrl (97)"
+msgstr "右 Ctrl(97)"
+
+msgid "Right Alt (100)"
+msgstr "右 Alt(100)"
+
+msgid "Home (102)"
+msgstr "Home(102)"
+
+msgid "Up (103)"
+msgstr "上方向键(103)"
+
+msgid "Page Up (104)"
+msgstr "向上翻页(104)"
+
+msgid "Left Arrow (105)"
+msgstr "左方向键(105)"
+
+msgid "Right Arrow (106)"
+msgstr "右方向键(106)"
+
+msgid "End (107)"
+msgstr "End(107)"
+
+msgid "Down (108)"
+msgstr "下方向键(108)"
+
+msgid "Page Down (109)"
+msgstr "向下翻页(109)"
+
+msgid "Insert (110)"
+msgstr "插入(110)"
+
+msgid "Delete (111)"
+msgstr "删除(111)"
+
+msgid "Mute (113)"
+msgstr "静音(113)"
+
+msgid "Volume Down (114)"
+msgstr "音量减(114)"
+
+msgid "Volume Up (115)"
+msgstr "音量加(115)"
+
+msgid "Left Meta (125)"
+msgstr "左 Meta(125)"
+
+msgid "Right Meta (126)"
+msgstr "右 Meta(126)"
