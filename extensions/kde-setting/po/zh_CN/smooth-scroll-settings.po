@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: smooth-scroll-settings 1.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-27 09:09+0800\n"
-"PO-Revision-Date: 2026-11-29 05:20+0800\n"
+"PO-Revision-Date: 2026-11-29 06:55+0800\n"
 "Last-Translator: Smooth Scroll contributors\n"
 "Language-Team: Chinese (Simplified) <zh_CN@li.org>\n"
 "Language: zh_CN\n"
@@ -467,6 +467,25 @@ msgstr "先应用更改，并在「服务」页重启后台服务，然后在这
 
 msgid "Waiting for the daemon."
 msgstr "正在等待后台服务。"
+
+msgid "Wheel Effect"
+msgstr "滚轮效果"
+
+msgid "Smooth scrolling"
+msgstr "平滑滚动"
+
+msgid "Instant scrolling"
+msgstr "即时滚动"
+
+msgid "Tune the smoothing model and inertia below."
+msgstr "在下方调整平滑模型和惯性效果。"
+
+msgid "Each wheel event immediately emits the selected distance, without inertia. Smoothing parameters are calculated automatically. Switch to smooth scrolling to edit them. Auto Scroll and Drag View remain independently configurable."
+msgstr "每次滚轮输入立即输出指定距离，不产生惯性。平滑参数由系统自动计算，切换到平滑滚动后可手动调整。Auto Scroll 和 Drag View 仍可独立配置。"
+
+msgid "Calculated automatically or unused in instant scrolling mode. Switch to smooth scrolling to edit."
+msgstr "此项在即时滚动模式下自动计算或不生效。切换到平滑滚动后可调整。"
+
 
 msgid "The daemon is not running; the list is paused."
 msgstr "后台服务未在运行，列表已暂停。"

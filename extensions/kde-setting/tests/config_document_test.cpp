@@ -87,6 +87,34 @@ int main(int argc, char** argv)
   check(edited.contains(QStringLiteral("[[profiles]]")), "profiles are preserved");
 
   check(!document.setValue(dampingIndex, 1000.0), "an out-of-range value is rejected");
+  check(document.setDerivedValue(dampingIndex, 1000.0),
+        "a derived value bypasses the editor range");
+  check(document.serialize().contains(QStringLiteral("damping = 1000.0")),
+        "the derived value is serialized");
+  check(document.setValue(dampingIndex, 4.25), "an in-range value restores the field");
+  int maximumIndex = -1;
+  for (int index = 0; index < document.fields().size(); ++index)
+  {
+    const Field& field = document.fields().at(index);
+    if (field.profile < 0 && field.meta.key == QStringLiteral("max_deceleration"))
+      maximumIndex = index;
+  }
+  check(maximumIndex >= 0, "the maximum deceleration field exists");
+  if (maximumIndex >= 0)
+  {
+    check(!document.setValue(maximumIndex, 15150000.0),
+          "the instant deceleration exceeds the editor range");
+    check(document.setDerivedValue(maximumIndex, 15150000.0),
+          "the instant deceleration is accepted as a derived value");
+    const QString derived = document.serialize();
+    check(derived.contains(QStringLiteral("max_deceleration = 15150000.0")),
+          "the instant deceleration is serialized");
+    ConfigDocument derivedRoundTrip;
+    check(derivedRoundTrip.loadText(derived, &error),
+          "the instant deceleration survives a round trip");
+    check(derivedRoundTrip.fields().at(maximumIndex).value.toDouble() == 15150000.0,
+          "the instant deceleration is read back");
+  }
   const int smoothIndex = [&] {
     for (int index = 0; index < document.fields().size(); ++index)
       if (document.fields().at(index).profile < 0 &&

@@ -42,6 +42,7 @@ set(SMOOTH_SCROLL_SETTINGS_SOURCES
   src/config_document.cpp
   src/config_writer.cpp
   src/config_page.cpp
+  src/instant_scroll.cpp
   src/service_page.cpp
   src/secondary_text.cpp
   src/scroll_simulation.cpp
@@ -120,6 +121,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_live_scroll PRIVATE smooth_scroll_settings Qt6::Test)
   add_test(NAME live_scroll COMMAND test_live_scroll)
   set_tests_properties(live_scroll PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  add_executable(test_instant_scroll tests/instant_scroll_test.cpp)
+  target_link_libraries(test_instant_scroll PRIVATE smooth_scroll_settings Qt6::Test)
+  add_test(NAME instant_scroll COMMAND test_instant_scroll)
 
   add_executable(test_config_page tests/config_page_test.cpp)
   target_link_libraries(test_config_page PRIVATE smooth_scroll_settings Qt6::Test)

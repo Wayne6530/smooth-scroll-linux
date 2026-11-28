@@ -241,6 +241,114 @@ int main(int argc, char** argv)
   auto* unit = page.findChild<QLabel*>(QStringLiteral("unit_max_reverse_scroll_braking_microseconds"));
   check(unit && unit->text() == QStringLiteral("us"), "the unit suffix is shown");
 
+  auto* wheelEffect = page.findChild<QComboBox*>(QStringLiteral("editor_wheel_effect"));
+  auto* wheelEffectHelp = page.findChild<QToolButton*>(QStringLiteral("help_wheel_effect"));
+  auto* smoothRow = page.findChild<QWidget*>(QStringLiteral("field_smooth_mode"));
+  auto* dampingFieldRow = page.findChild<QWidget*>(QStringLiteral("field_damping"));
+  const auto documentValue = [&page](const QString& key) {
+    for (const Field& field : page.document().fields())
+    {
+      if (field.profile < 0 && field.meta.key == key)
+        return field.value;
+    }
+    return QVariant();
+  };
+  check(wheelEffect != nullptr, "the wheel effect selector exists");
+  check(wheelEffectHelp != nullptr, "the wheel effect help button exists");
+  check(smoothRow != nullptr && dampingFieldRow != nullptr, "the managed field rows exist");
+  if (!wheelEffect || !smoothRow || !dampingFieldRow || !wheel)
+    return 1;
+  check(wheelEffect->count() == 2, "the wheel effect selector offers two modes");
+  check(wheelEffect->currentIndex() == 0, "smooth scrolling is selected by default");
+  check(wheelEffect->currentData().toInt() == 0,
+        "the default wheel effect is the smooth preset");
+  check(!smoothRow->isHidden() && !dampingFieldRow->isHidden(),
+        "smooth-only fields start visible");
+
+  wheelEffect->setCurrentIndex(1);
+  QTest::qWait(20);
+  check(wheelEffect->currentIndex() == 1, "instant scrolling can be selected");
+  check(documentValue(QStringLiteral("smooth_mode")).toInt() == 1,
+        "instant scrolling selects distance mode");
+  check(documentValue(QStringLiteral("damping")).toDouble() == 3.1,
+        "instant scrolling keeps the documented damping");
+  check(documentValue(QStringLiteral("min_deceleration")).toDouble() == 15150001.0,
+        "instant scrolling derives the minimum deceleration");
+  check(documentValue(QStringLiteral("max_deceleration")).toDouble() == 15150001.0,
+        "instant scrolling derives the maximum deceleration");
+  check(smoothRow->isHidden() && dampingFieldRow->isHidden(),
+        "smooth-only rows are hidden in instant mode");
+  check(page.isDirty(), "switching the wheel effect marks the page dirty");
+  check(wheelEffect->isEnabled(), "the wheel effect selector stays usable");
+
+  check(page.save(), "the instant preset saves");
+  {
+    QFile file(path);
+    check(file.open(QIODevice::ReadOnly | QIODevice::Text), "the instant file is readable");
+    const QString saved = QString::fromUtf8(file.readAll());
+    check(saved.contains(QStringLiteral("smooth_mode = 1")),
+          "the instant mode is saved");
+    check(saved.contains(QStringLiteral("min_deceleration = 15150001.0")),
+          "the derived minimum is saved");
+    check(saved.contains(QStringLiteral("max_deceleration = 15150001.0")),
+          "the derived maximum is saved");
+  }
+
+  {
+    ConfigPage instantPage;
+    check(instantPage.load(), "the saved instant preset loads");
+    auto* instantEffect = instantPage.findChild<QComboBox*>(QStringLiteral("editor_wheel_effect"));
+    auto* instantSmoothRow = instantPage.findChild<QWidget*>(QStringLiteral("field_smooth_mode"));
+    auto* instantDampingRow = instantPage.findChild<QWidget*>(QStringLiteral("field_damping"));
+    check(instantEffect && instantEffect->currentIndex() == 1,
+          "an instant configuration selects instant scrolling on load");
+    check(instantSmoothRow && instantSmoothRow->isHidden(),
+          "a loaded instant configuration hides the smooth mode row");
+    check(instantDampingRow && instantDampingRow->isHidden(),
+          "a loaded instant configuration hides the damping row");
+    if (instantEffect)
+    {
+      instantEffect->setCurrentIndex(0);
+      QTest::qWait(20);
+      const auto loadedValue = [&instantPage](const QString& key) {
+        for (const Field& field : instantPage.document().fields())
+          if (field.profile < 0 && field.meta.key == key)
+            return field.value;
+        return QVariant();
+      };
+      check(loadedValue(QStringLiteral("smooth_mode")).toInt() == 2,
+            "a page opened in instant mode falls back to the default smooth mode");
+      check(loadedValue(QStringLiteral("damping")).toDouble() == 3.1,
+            "a page opened in instant mode falls back to the default damping");
+      check(loadedValue(QStringLiteral("min_deceleration")).toDouble() == 1420.0,
+            "a page opened in instant mode falls back to the default minimum");
+      check(loadedValue(QStringLiteral("max_deceleration")).toDouble() == 6000.0,
+            "a page opened in instant mode falls back to the default maximum");
+    }
+  }
+
+  wheelEffect->setCurrentIndex(0);
+  QTest::qWait(20);
+  check(wheelEffect->currentIndex() == 0, "smooth scrolling can be selected again");
+  check(documentValue(QStringLiteral("smooth_mode")).toInt() == 2,
+        "switching back restores the previous smooth mode");
+  check(documentValue(QStringLiteral("damping")).toDouble() == 3.1,
+        "switching back restores the previous damping");
+  check(documentValue(QStringLiteral("min_deceleration")).toDouble() == 1420.0,
+        "switching back restores the previous minimum");
+  check(documentValue(QStringLiteral("max_deceleration")).toDouble() == 6000.0,
+        "switching back restores the previous maximum");
+  check(!smoothRow->isHidden() && !dampingFieldRow->isHidden(),
+        "smooth-only rows are visible again");
+  check(page.isDirty(), "switching back marks the page dirty again");
+
+  wheel->setChecked(true);
+  check(!wheelEffect->isEnabled(),
+        "the wheel effect selector is disabled by wheel passthrough");
+  wheel->setChecked(false);
+  check(wheelEffect->isEnabled(),
+        "the wheel effect selector is enabled when passthrough is off");
+
   auto* reportDuration = report ? report->findChild<QLabel*>(QStringLiteral("reportDurationValue"))
                                 : nullptr;
   const QString reportDurationBefore = reportDuration ? reportDuration->text() : QString();

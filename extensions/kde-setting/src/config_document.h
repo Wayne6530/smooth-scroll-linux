@@ -67,6 +67,10 @@ public:
   QVector<int> fieldsInGroup(const QString& group) const;
   const FieldMeta* metadataFor(const QString& key) const;
   bool setValue(int index, const QVariant& value);
+  // Writes a derived preset value without the metadata range/enum checks.
+  // Used where the documented configuration intentionally stores computed
+  // values outside the editor ranges (instant scrolling deceleration).
+  bool setDerivedValue(int index, const QVariant& value);
 
   bool isDirty() const;
   bool isEmpty() const { return m_lines.isEmpty(); }
