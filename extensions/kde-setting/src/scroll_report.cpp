@@ -26,7 +26,7 @@ ScrollReportWidget::ScrollReportWidget(QWidget* parent)
   : QWidget(parent)
 {
   setObjectName(QStringLiteral("scrollReport"));
-  setMinimumWidth(200);
+  setMinimumWidth(145);
 
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(6, 6, 6, 6);

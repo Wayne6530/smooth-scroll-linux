@@ -23,6 +23,22 @@ QColor blendTowards(const QColor& foreground, const QColor& background, qreal ba
 
 }  // namespace
 
+namespace
+{
+
+// The helpers below only ever change QPalette::WindowText on the label they are
+// given. Reading that role back would feed an already-tinted colour into the
+// next blend (for example an error red staying pink after recovering), so the
+// source of truth is the surface the label sits on.
+QPalette basePalette(const QLabel* label)
+{
+  if (label && label->window() && label->window() != label)
+    return label->window()->palette();
+  return label ? label->palette() : QPalette();
+}
+
+}  // namespace
+
 QColor secondaryTextColor(const QPalette& palette)
 {
   const QColor foreground = palette.color(QPalette::Active, QPalette::WindowText);
@@ -44,7 +60,7 @@ void applySecondaryTextColor(QLabel* label)
   if (!label)
     return;
   QPalette palette = label->palette();
-  palette.setColor(QPalette::WindowText, secondaryTextColor(palette));
+  palette.setColor(QPalette::WindowText, secondaryTextColor(basePalette(label)));
   label->setPalette(palette);
 }
 
@@ -53,8 +69,9 @@ void applyStatusTextColor(QLabel* label, bool error)
   if (!label)
     return;
   QPalette palette = label->palette();
+  const QPalette base = basePalette(label);
   palette.setColor(QPalette::WindowText,
-                   error ? errorTextColor(palette) : secondaryTextColor(palette));
+                   error ? errorTextColor(base) : secondaryTextColor(base));
   label->setPalette(palette);
 }
 
