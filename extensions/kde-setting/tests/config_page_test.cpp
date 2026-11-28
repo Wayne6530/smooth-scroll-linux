@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Wayne6530
 
 #include "config_page.h"
+#include "live_scroll.h"
 #include "scroll_report.h"
 
 #include <QApplication>
@@ -12,11 +13,13 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QTest>
 #include <QToolButton>
 #include <QTemporaryDir>
@@ -65,6 +68,8 @@ int main(int argc, char** argv)
   }
   qputenv("SMOOTH_SCROLL_CONFIG", path.toUtf8());
   qputenv("SMOOTH_SCROLL_CONFIG_WRITER", "direct");
+  qputenv("SMOOTH_SCROLL_SHM",
+          directory.filePath(QStringLiteral("smooth-scroll-live-ipc")).toUtf8());
 
   ConfigPage page;
   check(page.load(), "the page loads the configuration");
@@ -114,6 +119,60 @@ int main(int argc, char** argv)
     QTest::qWait(140);
     check(report->hasData(), "the report is populated from the loaded configuration");
     check(report->hasDefaultData(), "the report has a default overlay");
+  }
+  auto* splitter = page.findChild<QSplitter*>(QStringLiteral("configSplitter"));
+  check(splitter && splitter->count() == 3, "the configuration splits into three panes");
+  auto* livePane = page.findChild<LiveScrollPane*>(QStringLiteral("liveTestPane"));
+  check(livePane != nullptr, "the live scroll pane exists");
+  auto* liveToggle = page.findChild<QToolButton*>(QStringLiteral("toggleLiveTest"));
+  auto* liveList = page.findChild<QListView*>(QStringLiteral("liveTestList"));
+  auto* liveCount = page.findChild<QLabel*>(QStringLiteral("liveTestCount"));
+  auto* liveState = page.findChild<QLabel*>(QStringLiteral("liveTestState"));
+  check(liveList != nullptr, "the live list exists");
+  if (livePane && liveToggle)
+  {
+    check(!liveToggle->isChecked(), "the live pane starts collapsed at 594x446");
+    check(livePane->isHidden(), "the live pane yields the baseline width to the original panes");
+    check(accordion && accordion->width() >= 300,
+          "the accordion keeps its content width at 594x446");
+    check(livePane->minimumWidth() == 130, "the live pane keeps a compact minimum width");
+    liveToggle->click();
+    QTest::qWait(60);
+    check(liveToggle->isChecked(), "the live pane expands on demand");
+    check(!livePane->isHidden(), "the expanded live pane is visible");
+    check(livePane->width() >= livePane->minimumWidth(),
+          "the expanded live pane keeps a usable width");
+    check(accordion && accordion->width() >= 300,
+          "expanding the live pane does not squeeze the accordion");
+    check(liveState && !liveState->text().isEmpty(), "the live list reports its source state");
+    check(!livePane->isOnline(), "the live list stays offline without a daemon");
+    check(liveList && liveList->model() && liveList->model()->rowCount() == 0,
+          "the live list starts empty");
+    check(liveCount && liveCount->text().endsWith(QStringLiteral("/ 2000")),
+          "the live list reports its row bound");
+    liveToggle->click();
+    check(livePane->isHidden(), "the live pane collapses when asked");
+  }
+  if (splitter && livePane && liveToggle)
+  {
+    page.resize(1000, 760);
+    QTest::qWait(60);
+    check(liveToggle->isChecked(), "the live pane expands automatically at 1000x760");
+    check(!livePane->isHidden(), "the live pane is visible at 1000x760");
+    const QList<int> wideSizes = splitter->sizes();
+    check(wideSizes.size() == 3 && wideSizes.at(0) > 0 && wideSizes.at(1) > 0
+              && wideSizes.at(2) > 0,
+          "all three panes keep a width at 1000x760");
+    check(accordion && accordion->width() >= 300,
+          "the accordion reaches its preferred width at 1000x760");
+    check(livePane->width() >= 160, "the live pane gets room at 1000x760");
+
+    page.resize(594, 446);
+    QTest::qWait(60);
+    check(!liveToggle->isChecked(), "shrinking back to 594x446 collapses the live pane");
+    check(livePane->isHidden(), "the collapsed live pane restores the two-pane layout");
+    check(accordion && accordion->width() >= 300,
+          "the accordion keeps its width after collapsing");
   }
   check(page.findChild<QCheckBox*>(QStringLiteral("editor_wheel_passthrough")) != nullptr,
         "the wheel passthrough checkbox exists");

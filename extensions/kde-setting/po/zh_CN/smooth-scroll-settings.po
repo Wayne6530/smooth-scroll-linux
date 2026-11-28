@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: smooth-scroll-settings 1.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-27 09:09+0800\n"
-"PO-Revision-Date: 2026-11-27 09:09+0800\n"
+"PO-Revision-Date: 2026-11-29 05:20+0800\n"
 "Last-Translator: Smooth Scroll contributors\n"
 "Language-Team: Chinese (Simplified) <zh_CN@li.org>\n"
 "Language: zh_CN\n"
@@ -455,3 +455,100 @@ msgstr "左 Meta(125)"
 
 msgid "Right Meta (126)"
 msgstr "右 Meta(126)"
+
+msgid "Live scroll test"
+msgstr "实时滚动测试"
+
+msgid "Samples come from the running daemon, not from the values above."
+msgstr "下列样本来自正在运行的后台服务，而不是上方编辑器中的数值。"
+
+msgid "Apply your changes and restart the service from the Service tab, then scroll here to compare."
+msgstr "先应用更改，并在「服务」页重启后台服务，然后在这里滚动以对比效果。"
+
+msgid "Waiting for the daemon."
+msgstr "正在等待后台服务。"
+
+msgid "The daemon is not running; the list is paused."
+msgstr "后台服务未在运行，列表已暂停。"
+
+msgid "The daemon uses an incompatible IPC version."
+msgstr "后台服务使用的 IPC 版本不兼容。"
+
+msgid "Live (PID %1)."
+msgstr "实时中（PID %1）。"
+
+msgid "Connected to the daemon (PID %1)."
+msgstr "已连接后台服务（PID %1）。"
+
+msgid "The daemon restarted (PID %1 → %2)."
+msgstr "后台服务已重启（PID %1 → %2）。"
+
+msgid "The daemon stopped; no new samples will be added."
+msgstr "后台服务已停止，不会继续添加新样本。"
+
+msgid "The live source became unavailable."
+msgstr "实时数据源已不可用。"
+
+msgid "The daemon reported an incompatible IPC version."
+msgstr "后台服务报告了不兼容的 IPC 版本。"
+
+msgid "idle"
+msgstr "空闲"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Keyboard passthrough"
+msgstr "键盘直通"
+
+msgid "Drag view"
+msgstr "拖拽视图"
+
+msgid "Free spin"
+msgstr "自由惯性"
+
+msgid "Direct mode"
+msgstr "直接模式"
+
+msgid "Horizontal"
+msgstr "水平"
+
+msgid "Profile %1"
+msgstr "配置方案 %1"
+
+msgid "Profile %1, requested %2"
+msgstr "配置方案 %1，请求切换至 %2"
+
+msgid "Auto Scroll offset %1, %2"
+msgstr "自动滚动偏移 %1, %2"
+
+msgid "PID: %1"
+msgstr "PID：%1"
+
+msgid "%1 / %2"
+msgstr "%1 / %2"
+
+msgid "Rows kept: %1 of %2. Oldest rows are dropped when the list is full."
+msgstr "已保留 %1 / %2 行。列表满时会丢弃最旧的行。"
+
+msgid "Follow"
+msgstr "跟随"
+
+msgid "Follow the newest rows; uncheck to read older samples."
+msgstr "跟随最新行；取消勾选可查看较早的样本。"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "Remove all live samples."
+msgstr "移除所有实时样本。"
+
+msgid "Scroll to add the first sample."
+msgstr "滚动以添加第一个样本。"
+
+msgid "Live test"
+msgstr "实时测试"
+
+msgid "Show or hide the live scroll test."
+msgstr "显示或隐藏实时滚动测试。"
+

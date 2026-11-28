@@ -14,11 +14,15 @@ class QLabel;
 class QPushButton;
 class QScrollArea;
 class QSlider;
+class QResizeEvent;
+class QSplitter;
+class QToolButton;
 class QVBoxLayout;
 
 namespace SmoothScrollSettings
 {
 
+class LiveScrollPane;
 class ScrollReportWidget;
 
 class ConfigPage : public QWidget
@@ -71,6 +75,8 @@ private:
   int fieldIndexForKey(const QString& key, int profile) const;
   QString groupTitle(const QString& group) const;
   void updateReport();
+  void updateLiveTestVisibility(bool visible);
+  void resizeEvent(QResizeEvent* event) override;
   QVariantMap simulationValues(const ConfigDocument& document) const;
   void cacheDefaultValues();
 
@@ -84,6 +90,12 @@ private:
   QVBoxLayout* m_sectionsLayout = nullptr;
   QVector<QPushButton*> m_sectionHeaders;
   ScrollReportWidget* m_report = nullptr;
+  QSplitter* m_splitter = nullptr;
+  LiveScrollPane* m_livePane = nullptr;
+  QToolButton* m_liveToggle = nullptr;
+  int m_livePaneWidth = 240;
+  bool m_livePanePinned = false;
+  bool m_livePanePinnedWide = false;
   QPushButton* m_reloadButton = nullptr;
   QPushButton* m_defaultsButton = nullptr;
   QVariantMap m_defaultValues;

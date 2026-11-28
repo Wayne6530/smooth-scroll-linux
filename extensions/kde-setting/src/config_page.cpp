@@ -4,6 +4,7 @@
 #include "config_page.h"
 
 #include "config_writer.h"
+#include "live_scroll.h"
 #include "scroll_report.h"
 #include "secondary_text.h"
 
@@ -19,6 +20,7 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -31,6 +33,17 @@
 #include <KLocalizedString>
 
 #include <limits>
+
+namespace
+{
+
+// Three panes need roughly this much width before the report stays readable
+// next to them; below it the live pane starts collapsed and the toggle is the
+// explicit way to spend the space anyway.
+constexpr int ThreePaneMinimumWidth = 700;
+constexpr int LivePanePreferredWidth = 280;
+
+}  // namespace
 
 void initSmoothScrollResources()
 {
@@ -280,6 +293,15 @@ void ConfigPage::buildUi()
   m_pathLabel->setWordWrap(true);
   pathRow->addWidget(m_pathLabel, 1);
 
+  m_liveToggle = new QToolButton(this);
+  m_liveToggle->setObjectName(QStringLiteral("toggleLiveTest"));
+  m_liveToggle->setText(i18nd("smooth-scroll-settings", "Live test"));
+  m_liveToggle->setCheckable(true);
+  m_liveToggle->setChecked(true);
+  m_liveToggle->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  m_liveToggle->setToolTip(i18nd("smooth-scroll-settings", "Show or hide the live scroll test."));
+  pathRow->addWidget(m_liveToggle);
+
   m_reloadButton = new QPushButton(i18nd("smooth-scroll-settings", "Reload"), this);
   m_reloadButton->setObjectName(QStringLiteral("reloadConfig"));
   connect(m_reloadButton, &QPushButton::clicked, this, [this] {
@@ -308,10 +330,10 @@ void ConfigPage::buildUi()
   m_statusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   layout->addWidget(m_statusLabel);
 
-  auto* splitter = new QSplitter(Qt::Horizontal, this);
-  splitter->setObjectName(QStringLiteral("configSplitter"));
+  m_splitter = new QSplitter(Qt::Horizontal, this);
+  m_splitter->setObjectName(QStringLiteral("configSplitter"));
 
-  m_sectionsScroll = new QScrollArea(splitter);
+  m_sectionsScroll = new QScrollArea(m_splitter);
   m_sectionsScroll->setObjectName(QStringLiteral("configAccordion"));
   m_sectionsScroll->setWidgetResizable(true);
   m_sectionsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -324,24 +346,85 @@ void ConfigPage::buildUi()
   m_sectionsLayout->setSpacing(1);
   m_sectionsScroll->setWidget(m_sectionsContent);
 
-  auto* reportScroll = new QScrollArea(splitter);
+  auto* reportScroll = new QScrollArea(m_splitter);
   reportScroll->setObjectName(QStringLiteral("reportScroll"));
   reportScroll->setWidgetResizable(true);
   reportScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   reportScroll->setFrameShape(QFrame::NoFrame);
-  reportScroll->setMinimumWidth(200);
+  reportScroll->setMinimumWidth(145);
   m_report = new ScrollReportWidget(reportScroll);
-  m_report->setMinimumWidth(200);
+  m_report->setMinimumWidth(145);
   reportScroll->setWidget(m_report);
-  splitter->addWidget(m_sectionsScroll);
-  splitter->addWidget(reportScroll);
-  splitter->setStretchFactor(0, 3);
-  splitter->setStretchFactor(1, 2);
-  splitter->setCollapsible(0, false);
-  splitter->setCollapsible(1, false);
-  splitter->setSizes(QList<int>{330, 300});
-  splitter->setMinimumHeight(150);
-  layout->addWidget(splitter, 1);
+
+  m_livePane = new LiveScrollPane(m_splitter);
+  m_livePane->setMinimumWidth(130);
+
+  m_splitter->addWidget(m_sectionsScroll);
+  m_splitter->addWidget(reportScroll);
+  m_splitter->addWidget(m_livePane);
+  m_splitter->setStretchFactor(0, 3);
+  m_splitter->setStretchFactor(1, 2);
+  m_splitter->setStretchFactor(2, 2);
+  m_splitter->setCollapsible(0, false);
+  m_splitter->setCollapsible(1, false);
+  m_splitter->setCollapsible(2, false);
+  m_splitter->setSizes(QList<int>{320, 210, 240});
+  m_splitter->setMinimumHeight(150);
+  layout->addWidget(m_splitter, 1);
+
+  connect(m_liveToggle, &QToolButton::clicked, this, [this](bool checked) {
+    m_livePanePinned = true;
+    m_livePanePinnedWide = width() >= ThreePaneMinimumWidth;
+    updateLiveTestVisibility(checked);
+  });
+}
+
+void ConfigPage::updateLiveTestVisibility(bool visible)
+{
+  if (!m_livePane || !m_splitter)
+    return;
+
+  if (!visible)
+  {
+    // Only remember a width that actually gave the list room; collapsing at the
+    // 594 px minimum must not make the pane forget its wide-window width.
+    if (m_livePane->width() >= 160)
+      m_livePaneWidth = m_livePane->width();
+    m_livePane->hide();
+    return;
+  }
+
+  m_livePane->show();
+  QList<int> sizes = m_splitter->sizes();
+  if (sizes.size() == 3)
+  {
+    sizes[2] = qMax(m_livePaneWidth, LivePanePreferredWidth);
+    m_splitter->setSizes(sizes);
+  }
+}
+
+void ConfigPage::resizeEvent(QResizeEvent* event)
+{
+  QWidget::resizeEvent(event);
+  if (!m_livePane || !m_liveToggle)
+    return;
+
+  const bool wide = event->size().width() >= ThreePaneMinimumWidth;
+
+  // A manual toggle wins while the window stays in the same width regime; once
+  // it crosses the threshold the width-driven default takes over again so the
+  // 594 px minimum never squeezes the accordion.
+  if (m_livePanePinned && wide == m_livePanePinnedWide)
+    return;
+  m_livePanePinned = false;
+
+  const bool visible = !m_livePane->isHidden();
+  if (wide == visible)
+    return;
+
+  const QSignalBlocker blocker(m_liveToggle);
+  m_liveToggle->setChecked(wide);
+  updateLiveTestVisibility(wide);
 }
 
 bool ConfigPage::load()

@@ -47,11 +47,15 @@ set(SMOOTH_SCROLL_SETTINGS_SOURCES
   src/scroll_simulation.cpp
   src/scroll_chart.cpp
   src/scroll_report.cpp
+  src/live_scroll.cpp
   resources.qrc
 )
 
 add_library(smooth_scroll_settings STATIC ${SMOOTH_SCROLL_SETTINGS_SOURCES})
-target_include_directories(smooth_scroll_settings PUBLIC src)
+target_include_directories(smooth_scroll_settings PUBLIC
+  src
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+)
 target_link_libraries(smooth_scroll_settings
   PUBLIC
     Qt6::Core
@@ -111,6 +115,11 @@ if(BUILD_TESTING)
   add_executable(test_secondary_text tests/secondary_text_test.cpp)
   target_link_libraries(test_secondary_text PRIVATE smooth_scroll_settings Qt6::Test)
   add_test(NAME secondary_text COMMAND test_secondary_text)
+
+  add_executable(test_live_scroll tests/live_scroll_test.cpp)
+  target_link_libraries(test_live_scroll PRIVATE smooth_scroll_settings Qt6::Test)
+  add_test(NAME live_scroll COMMAND test_live_scroll)
+  set_tests_properties(live_scroll PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_executable(test_config_page tests/config_page_test.cpp)
   target_link_libraries(test_config_page PRIVATE smooth_scroll_settings Qt6::Test)
