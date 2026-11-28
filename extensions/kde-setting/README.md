@@ -65,12 +65,25 @@ Settings.
 ## Configuration tab
 
 The tab mirrors the groups in the daemon configuration: Device, Scrolling,
-Braking, Drag View, Auto Scroll, and Advanced, followed by one page for each
-`[[profiles]]` entry. Fields whose metadata has `@depends-on` or
-`@disabled-when` are disabled until their dependency is satisfied. Bounded
-numeric fields pair a slider with a spin box; `@unit` values appear next to
-the control, and each field's description is available from the adjacent `?`
-button.
+Braking, Drag View, Auto Scroll, and Advanced, followed by one section for each
+`[[profiles]]` entry. They are arranged as a single scrollable accordion.
+Only **Scrolling** is expanded initially; click a header, or focus it and press
+Space or Enter, to expand or collapse it. Profiles are editor-only here: the
+daemon does not switch the active runtime profile. Fields whose metadata has
+`@depends-on` or `@disabled-when` are disabled until their dependency is
+satisfied. Bounded numeric fields pair a slider with a spin box; `@unit`
+values appear next to the control, and each field's description is available
+from the adjacent `?` button.
+
+The **Scroll report** on the right simulates the current editor values for a
+single wheel tick, a slow scroll, a fast scroll, or a multi-burst gesture. It
+shows the total distance and duration, with the built-in defaults for
+comparison, and speed-time and displacement-time charts. The current values are
+solid and the defaults are dashed. The report follows unsaved edits, sliders,
+**Reload**, and **Restore Defaults** immediately; **Default** always refers to
+the built-in TOML, not the file on disk. Simulation covers the scroll path only;
+drag-view, auto-scroll, and mouse braking are not modeled. At the minimum window
+size the report is intentionally dense and may need scrolling.
 
 Changes are collected locally and written when you click **Apply**. Saving:
 
@@ -121,9 +134,10 @@ cmake -S extensions/kde-setting -B build/kde-setting -DBUILD_TESTING=ON
 ctest --test-dir build/kde-setting --output-on-failure
 ```
 
-The tests cover configuration parsing and editing, the helper’s validation and
-atomic write path, service-state mapping, and KCM metadata. They do not start
-or stop the real service.
+The ten tests cover configuration parsing and editing, the accordion and live
+report, simulation parity with the web configurator, chart/report behavior, the
+helper’s validation and atomic write path, service-state mapping, and KCM
+metadata. They do not start or stop the real service.
 
 ## Notes
 

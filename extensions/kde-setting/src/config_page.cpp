@@ -4,6 +4,7 @@
 #include "config_page.h"
 
 #include "config_writer.h"
+#include "scroll_report.h"
 #include "secondary_text.h"
 
 #include <QCheckBox>
@@ -14,7 +15,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPoint>
 #include <QPushButton>
@@ -24,7 +24,6 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
 #include <QToolTip>
@@ -58,6 +57,32 @@ QString fieldObjectName(const QString& key, int profile)
 QString profileName(int profile)
 {
   return profile >= 0 ? QStringLiteral("profile%1").arg(profile) : QString();
+}
+
+bool isPointerButtonField(const QString& key)
+{
+  return key == QStringLiteral("free_spin_button")
+         || key == QStringLiteral("drag_view_button")
+         || key == QStringLiteral("auto_scroll_button");
+}
+
+QStringList pointerButtonLabels()
+{
+  return {
+      i18nd("smooth-scroll-settings", "Disabled (0)"),
+      i18nd("smooth-scroll-settings", "Left (272)"),
+      i18nd("smooth-scroll-settings", "Right (273)"),
+      i18nd("smooth-scroll-settings", "Middle (274)"),
+      i18nd("smooth-scroll-settings", "Side (275)"),
+      i18nd("smooth-scroll-settings", "Extra (276)"),
+  };
+}
+
+QStringList enumLabels(const FieldMeta& meta)
+{
+  if (isPointerButtonField(meta.key) && meta.enumValues.size() == 6)
+    return pointerButtonLabels();
+  return preferChineseLabels() ? meta.enumLabelsZh : meta.enumLabelsEn;
 }
 
 QString displayArray(const QVariantList& values)
@@ -113,6 +138,7 @@ ConfigPage::ConfigPage(QWidget* parent)
 {
   initSmoothScrollResources();
   buildUi();
+  cacheDefaultValues();
 }
 
 void ConfigPage::buildUi()
@@ -163,20 +189,39 @@ void ConfigPage::buildUi()
   layout->addWidget(m_statusLabel);
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
-  m_sectionList = new QListWidget(splitter);
-  m_sectionList->setObjectName(QStringLiteral("configSections"));
-  m_sectionList->setMinimumWidth(170);
-  m_sectionList->setMaximumWidth(200);
-  m_pages = new QStackedWidget(splitter);
-  m_pages->setObjectName(QStringLiteral("configPages"));
-  splitter->addWidget(m_sectionList);
-  splitter->addWidget(m_pages);
-  splitter->setStretchFactor(0, 0);
-  splitter->setStretchFactor(1, 1);
-  splitter->setSizes(QList<int>{200, 390});
-  layout->addWidget(splitter, 1);
+  splitter->setObjectName(QStringLiteral("configSplitter"));
 
-  connect(m_sectionList, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
+  m_sectionsScroll = new QScrollArea(splitter);
+  m_sectionsScroll->setObjectName(QStringLiteral("configAccordion"));
+  m_sectionsScroll->setWidgetResizable(true);
+  m_sectionsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_sectionsScroll->setFrameShape(QFrame::NoFrame);
+  m_sectionsScroll->setMinimumWidth(300);
+
+  m_sectionsContent = new QWidget(m_sectionsScroll);
+  m_sectionsLayout = new QVBoxLayout(m_sectionsContent);
+  m_sectionsLayout->setContentsMargins(2, 2, 4, 2);
+  m_sectionsLayout->setSpacing(1);
+  m_sectionsScroll->setWidget(m_sectionsContent);
+
+  auto* reportScroll = new QScrollArea(splitter);
+  reportScroll->setObjectName(QStringLiteral("reportScroll"));
+  reportScroll->setWidgetResizable(true);
+  reportScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  reportScroll->setFrameShape(QFrame::NoFrame);
+  reportScroll->setMinimumWidth(200);
+  m_report = new ScrollReportWidget(reportScroll);
+  m_report->setMinimumWidth(200);
+  reportScroll->setWidget(m_report);
+  splitter->addWidget(m_sectionsScroll);
+  splitter->addWidget(reportScroll);
+  splitter->setStretchFactor(0, 3);
+  splitter->setStretchFactor(1, 2);
+  splitter->setCollapsible(0, false);
+  splitter->setCollapsible(1, false);
+  splitter->setSizes(QList<int>{330, 300});
+  splitter->setMinimumHeight(150);
+  layout->addWidget(splitter, 1);
 }
 
 bool ConfigPage::load()
@@ -201,14 +246,16 @@ bool ConfigPage::load()
 
   if (!loaded)
   {
-    clearPages();
+    clearSections();
     auto* message = new QLabel(i18nd("smooth-scroll-settings",
                                      "The configuration could not be loaded: %1", error),
-                               m_pages);
+                               m_sectionsContent);
     message->setWordWrap(true);
     message->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    m_pages->addWidget(message);
-    m_sectionList->clear();
+    message->setContentsMargins(10, 10, 10, 10);
+    m_sectionsLayout->addWidget(message);
+    m_sectionsLayout->addStretch(1);
+    m_report->setValues(QVariantMap(), QVariantMap());
     setStatus(i18nd("smooth-scroll-settings",
                     "Fix the file or restore the default configuration, then reload."),
               true);
@@ -219,9 +266,10 @@ bool ConfigPage::load()
   }
 
   m_loadFailed = false;
-  rebuildPages();
+  rebuildSections();
   applyDocumentToEditors();
   updateDependencies();
+  updateReport();
   if (usedDefaults)
     setStatus(i18nd("smooth-scroll-settings",
                     "No configuration file was found. Built-in defaults are shown; Apply creates the file."),
@@ -233,36 +281,41 @@ bool ConfigPage::load()
   return true;
 }
 
-void ConfigPage::clearPages()
+void ConfigPage::clearSections()
 {
   m_editors.clear();
   m_topLevelByKey.clear();
-  while (m_pages->count() > 0)
+  m_sectionHeaders.clear();
+  if (!m_sectionsLayout)
+    return;
+  while (QLayoutItem* item = m_sectionsLayout->takeAt(0))
   {
-    QWidget* page = m_pages->widget(0);
-    m_pages->removeWidget(page);
-    page->deleteLater();
+    if (QWidget* widget = item->widget())
+      delete widget;
+    delete item;
   }
-  m_sectionList->clear();
 }
 
-void ConfigPage::rebuildPages()
+void ConfigPage::rebuildSections()
 {
-  clearPages();
+  clearSections();
   const QVector<Field>& fields = m_document.fields();
   for (int index = 0; index < fields.size(); ++index)
     if (fields.at(index).profile < 0)
       m_topLevelByKey.insert(fields.at(index).meta.key, index);
 
   const QStringList groups = m_document.groups();
+  const bool hasScrollGroup = groups.contains(QStringLiteral("scroll"));
+  bool expandedOne = false;
   for (const QString& group : groups)
   {
     const QVector<int> indices = m_document.fieldsInGroup(group);
     if (indices.isEmpty())
       continue;
-    const QString title = groupTitle(group);
-    m_pages->addWidget(createGroupPage(title, indices, -1));
-    m_sectionList->addItem(title);
+    const bool expanded = group == QStringLiteral("scroll") || (!hasScrollGroup && !expandedOne);
+    expandedOne = expandedOne || expanded;
+    QWidget* section = createSection(groupTitle(group), group, indices, -1, expanded);
+    m_sectionsLayout->addWidget(section);
   }
 
   const QVector<Profile>& profiles = m_document.profiles();
@@ -270,15 +323,10 @@ void ConfigPage::rebuildPages()
   {
     const Profile& entry = profiles.at(profile);
     const QString title = i18nd("smooth-scroll-settings", "Profile: %1", entry.name);
-    m_pages->addWidget(createGroupPage(title, entry.fieldIndices, profile));
-    m_sectionList->addItem(title);
+    const QString id = QStringLiteral("profile%1").arg(profile);
+    m_sectionsLayout->addWidget(createSection(title, id, entry.fieldIndices, profile, false));
   }
-
-  if (m_sectionList->count() > 0)
-  {
-    m_sectionList->setCurrentRow(0);
-    m_pages->setCurrentIndex(0);
-  }
+  m_sectionsLayout->addStretch(1);
 }
 
 QString ConfigPage::groupTitle(const QString& group) const
@@ -298,33 +346,52 @@ QString ConfigPage::groupTitle(const QString& group) const
   return group;
 }
 
-QWidget* ConfigPage::createGroupPage(const QString& title, const QVector<int>& fieldIndices, int profile)
+QWidget* ConfigPage::createSection(const QString& title, const QString& sectionId,
+                                             const QVector<int>& fieldIndices, int profile,
+                                             bool expanded)
 {
-  auto* scroll = new QScrollArea(m_pages);
-  scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  scroll->setFrameShape(QFrame::NoFrame);
+  auto* section = new QWidget(m_sectionsContent);
+  section->setObjectName(QStringLiteral("section_%1").arg(sectionId));
+  auto* layout = new QVBoxLayout(section);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
 
-  auto* content = new QWidget(scroll);
-  auto* layout = new QVBoxLayout(content);
-  layout->setContentsMargins(12, 8, 20, 8);
-  layout->setSpacing(10);
+  auto* header = new QPushButton(title, section);
+  header->setObjectName(QStringLiteral("sectionHeader_%1").arg(sectionId));
+  header->setAccessibleName(title);
+  header->setCheckable(true);
+  header->setChecked(expanded);
+  header->setFlat(true);
+  header->setAutoDefault(false);
+  header->setIcon(style()->standardIcon(expanded ? QStyle::SP_ArrowDown : QStyle::SP_ArrowRight));
+  header->setIconSize(QSize(12, 12));
+  header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  header->setStyleSheet(QStringLiteral("QPushButton { text-align: left; padding: 5px 3px; }"));
+  QFont headerFont = header->font();
+  headerFont.setBold(true);
+  headerFont.setPointSizeF(headerFont.pointSizeF() + 0.5);
+  header->setFont(headerFont);
+  layout->addWidget(header);
 
-  auto* heading = new QLabel(title, content);
-  QFont headingFont = heading->font();
-  headingFont.setBold(true);
-  headingFont.setPointSizeF(headingFont.pointSizeF() + 2.0);
-  heading->setFont(headingFont);
-  heading->setObjectName(QStringLiteral("pageHeading"));
-  layout->addWidget(heading);
-
+  auto* content = new QWidget(section);
+  content->setObjectName(QStringLiteral("sectionContent_%1").arg(sectionId));
+  auto* contentLayout = new QVBoxLayout(content);
+  contentLayout->setContentsMargins(8, 4, 6, 8);
+  contentLayout->setSpacing(8);
   for (int index : fieldIndices)
-    layout->addWidget(createFieldRow(index));
-  layout->addStretch(1);
+    contentLayout->addWidget(createFieldRow(index));
+  content->setVisible(expanded);
+  layout->addWidget(content);
 
-  scroll->setWidget(content);
-  scroll->setObjectName(QStringLiteral("scroll_%1%2").arg(title, profileName(profile)));
-  return scroll;
+  connect(header, &QPushButton::toggled, content, [header, content](bool checked) {
+    content->setVisible(checked);
+    header->setIcon(header->style()->standardIcon(checked ? QStyle::SP_ArrowDown
+                                                          : QStyle::SP_ArrowRight));
+  });
+
+  Q_UNUSED(profile);
+  m_sectionHeaders.push_back(header);
+  return section;
 }
 
 QWidget* ConfigPage::createFieldRow(int fieldIndex)
@@ -334,14 +401,14 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
   const QString labelText = localizedLabel(meta);
   const QString descriptionText = localizedDescription(meta);
 
-  auto* row = new QWidget(m_pages);
+  auto* row = new QWidget(m_sectionsContent);
   row->setObjectName(fieldObjectName(meta.key, field.profile));
   auto* layout = new QHBoxLayout(row);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(8);
 
   auto* labelWidget = new QWidget(row);
-  labelWidget->setFixedWidth(132);
+  labelWidget->setFixedWidth(108);
   auto* labelLayout = new QHBoxLayout(labelWidget);
   labelLayout->setContentsMargins(0, 0, 0, 0);
   labelLayout->setSpacing(4);
@@ -391,7 +458,7 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
     controlLayout->setSpacing(4);
     if (slider)
     {
-      control->setMinimumWidth(160);
+      control->setMinimumWidth(100);
       control->setMaximumWidth(440);
       control->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
       controlLayout->addWidget(slider, 1);
@@ -408,9 +475,6 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
 
   if (slider)
   {
-    // The spacer pins the label to the left; without it a capped control
-    // would let the layout center the whole row at wide widths.
-    layout->addStretch(1);
     layout->addWidget(control, 3);
   }
   else
@@ -440,7 +504,7 @@ QSlider* ConfigPage::createValueSlider(const Field& field, QWidget* editor, QWid
   auto* slider = new QSlider(Qt::Horizontal, parent);
   slider->setObjectName(QStringLiteral("slider_%1%2").arg(meta.key, profileName(field.profile)));
   slider->setAccessibleName(localizedLabel(meta));
-  slider->setMinimumWidth(50);
+  slider->setMinimumWidth(40);
 
   if (meta.type == QStringLiteral("int"))
   {
@@ -506,6 +570,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       if (m_document.setValue(fieldIndex, value))
       {
         updateDependencies();
+        updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
         emit dirtyChanged(true);
       }
@@ -518,7 +583,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
     auto* editor = new QComboBox(this);
     editor->setProperty("fieldIndex", fieldIndex);
     editor->setProperty("fieldType", QStringLiteral("enum"));
-    const QStringList labels = preferChineseLabels() ? meta.enumLabelsZh : meta.enumLabelsEn;
+    const QStringList labels = enumLabels(meta);
     for (int index = 0; index < meta.enumValues.size(); ++index)
     {
       const QString label = index < labels.size() ? labels.at(index)
@@ -534,6 +599,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       if (m_document.setValue(fieldIndex, value))
       {
         updateDependencies();
+        updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
         emit dirtyChanged(true);
       }
@@ -560,6 +626,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       if (m_document.setValue(fieldIndex, value))
       {
         updateDependencies();
+        updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
         emit dirtyChanged(true);
       }
@@ -585,6 +652,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       if (m_document.setValue(fieldIndex, value))
       {
         updateDependencies();
+        updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
         emit dirtyChanged(true);
       }
@@ -597,7 +665,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
     auto* editor = new QComboBox(this);
     editor->setProperty("fieldIndex", fieldIndex);
     editor->setProperty("fieldType", meta.type);
-    const QStringList labels = preferChineseLabels() ? meta.enumLabelsZh : meta.enumLabelsEn;
+    const QStringList labels = enumLabels(meta);
     for (int index = 0; index < meta.enumValues.size(); ++index)
     {
       const QString label = index < labels.size() ? labels.at(index)
@@ -613,6 +681,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       if (m_document.setValue(fieldIndex, value))
       {
         updateDependencies();
+        updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
         emit dirtyChanged(true);
       }
@@ -648,6 +717,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
     if (m_document.setValue(fieldIndex, value))
     {
       updateDependencies();
+      updateReport();
       setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
       emit dirtyChanged(true);
     }
@@ -959,9 +1029,10 @@ void ConfigPage::defaults()
     for (int index = 0; index < m_document.fields().size(); ++index)
       m_document.setValue(index, m_document.fields().at(index).value);
     m_loadFailed = false;
-    rebuildPages();
+    rebuildSections();
     applyDocumentToEditors();
     updateDependencies();
+    updateReport();
     setStatus(i18nd("smooth-scroll-settings", "Defaults restored. Click Apply to save them."), false);
     emit dirtyChanged(true);
     return;
@@ -982,8 +1053,58 @@ void ConfigPage::defaults()
   }
   applyDocumentToEditors();
   updateDependencies();
+  updateReport();
   setStatus(i18nd("smooth-scroll-settings", "Defaults restored. Click Apply to save them."), false);
   emit dirtyChanged(true);
+}
+
+QVariantMap ConfigPage::simulationValues(const ConfigDocument& document) const
+{
+  static const QStringList keys = {
+      QStringLiteral("wheel_passthrough"),
+      QStringLiteral("smooth_mode"),
+      QStringLiteral("wheel_tick_distance"),
+      QStringLiteral("tick_interval_microseconds"),
+      QStringLiteral("min_deceleration"),
+      QStringLiteral("max_deceleration"),
+      QStringLiteral("initial_speed"),
+      QStringLiteral("speed_factor"),
+      QStringLiteral("speed_smooth_window_microseconds"),
+      QStringLiteral("max_speed_change_lowerbound"),
+      QStringLiteral("min_speed_change_upperbound"),
+      QStringLiteral("min_speed_change_ratio"),
+      QStringLiteral("max_speed_change_ratio"),
+      QStringLiteral("damping"),
+      QStringLiteral("use_reverse_scroll_braking"),
+      QStringLiteral("max_reverse_scroll_braking_microseconds"),
+      QStringLiteral("max_reverse_scroll_braking_times"),
+      QStringLiteral("reverse_scroll_intent_window_microseconds"),
+  };
+
+  QVariantMap values;
+  for (const Field& field : document.fields())
+  {
+    if (field.profile < 0 && keys.contains(field.meta.key))
+      values.insert(field.meta.key, field.value);
+  }
+  return values;
+}
+
+void ConfigPage::cacheDefaultValues()
+{
+  QFile file(QStringLiteral(":/config/smooth-scroll.toml"));
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return;
+  ConfigDocument defaults;
+  QString error;
+  if (defaults.loadText(QString::fromUtf8(file.readAll()), &error))
+    m_defaultValues = simulationValues(defaults);
+}
+
+void ConfigPage::updateReport()
+{
+  if (m_report)
+    m_report->setValues(simulationValues(m_document), m_defaultValues);
 }
 
 bool ConfigPage::isDirty() const

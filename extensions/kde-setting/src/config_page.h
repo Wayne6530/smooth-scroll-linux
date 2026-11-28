@@ -6,17 +6,20 @@
 #include "config_document.h"
 
 #include <QHash>
+#include <QVariantMap>
 #include <QVector>
 #include <QWidget>
 
 class QLabel;
-class QListWidget;
 class QPushButton;
+class QScrollArea;
 class QSlider;
-class QStackedWidget;
+class QVBoxLayout;
 
 namespace SmoothScrollSettings
 {
+
+class ScrollReportWidget;
 
 class ConfigPage : public QWidget
 {
@@ -50,9 +53,10 @@ private:
   };
 
   void buildUi();
-  void rebuildPages();
-  void clearPages();
-  QWidget* createGroupPage(const QString& title, const QVector<int>& fieldIndices, int profile);
+  void rebuildSections();
+  void clearSections();
+  QWidget* createSection(const QString& title, const QString& sectionId,
+                         const QVector<int>& fieldIndices, int profile, bool expanded);
   QWidget* createFieldRow(int fieldIndex);
   QWidget* createEditor(const Field& field, int fieldIndex);
   QSlider* createValueSlider(const Field& field, QWidget* editor, QWidget* parent);
@@ -66,16 +70,23 @@ private:
   bool valueForKey(const QString& key, int profile, QVariant* value) const;
   int fieldIndexForKey(const QString& key, int profile) const;
   QString groupTitle(const QString& group) const;
+  void updateReport();
+  QVariantMap simulationValues(const ConfigDocument& document) const;
+  void cacheDefaultValues();
 
   ConfigDocument m_document;
   QVector<Editor> m_editors;
   QHash<QString, int> m_topLevelByKey;
   QLabel* m_statusLabel = nullptr;
   QLabel* m_pathLabel = nullptr;
-  QListWidget* m_sectionList = nullptr;
-  QStackedWidget* m_pages = nullptr;
+  QScrollArea* m_sectionsScroll = nullptr;
+  QWidget* m_sectionsContent = nullptr;
+  QVBoxLayout* m_sectionsLayout = nullptr;
+  QVector<QPushButton*> m_sectionHeaders;
+  ScrollReportWidget* m_report = nullptr;
   QPushButton* m_reloadButton = nullptr;
   QPushButton* m_defaultsButton = nullptr;
+  QVariantMap m_defaultValues;
   QString m_status;
   bool m_loading = false;
   bool m_loadFailed = false;
