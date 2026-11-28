@@ -7,12 +7,12 @@
         ],
         "Description": "Configure Smooth Scroll and manage its background service",
         "Description[zh_CN]": "配置平滑滚动并管理其后端服务",
-        "Icon": "input-mouse",
+        "Icon": "preferences-desktop-mouse",
         "License": "MIT",
         "Name": "Smooth Scroll",
-        "Name[zh_CN]": "平滑滚动"
+        "Name[zh_CN]": "鼠标滚动"
     },
     "X-KDE-System-Settings-Parent-Category": "pointing-devices",
     "X-KDE-Weight": 40,
-    "X-KDE-Keywords": "smooth scroll,scrolling,mouse,wheel,touchpad,trackpad,平滑滚动,滚动,鼠标,滚轮,触摸板,触控板"
+    "X-KDE-Keywords": "smooth scroll,scrolling,mouse,wheel,touchpad,trackpad,平滑滚动,鼠标滚动,滚动,鼠标,滚轮,触摸板,触控板"
 }

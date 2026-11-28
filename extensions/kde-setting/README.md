@@ -53,7 +53,7 @@ This installs:
 The helper is not setuid. It is only started through `pkexec` when the
 configuration file is not writable by the current user.
 
-Open **System Settings → Mouse & Touchpad → Smooth Scroll** (Chinese: **系统设置 → 鼠标和触摸板 → 平滑滚动**), or run:
+Open **System Settings → Mouse & Touchpad → Smooth Scroll** (Chinese: **系统设置 → 鼠标和触摸板 → 鼠标滚动**), or run:
 
 ```bash
 kcmshell6 kcm_smooth_scroll
