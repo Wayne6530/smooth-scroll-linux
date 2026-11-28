@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/config">
+        <file alias="smooth-scroll.toml">../../config/smooth-scroll.toml</file>
+    </qresource>
+</RCC>

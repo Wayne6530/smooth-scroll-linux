@@ -1,0 +1,128 @@
+# KDE Plasma 平滑滚动设置
+
+[English](README.md) | **简体中文**
+
+这是一个独立的 KDE Plasma 6 系统设置模块，用于配置 Smooth Scroll 守护进程。
+它不依赖 `extensions/kde`：不会安装 KWin 特效，也不需要 KWin 开发头文件。
+
+模块包含两个标签页：
+
+- **配置**：编辑带有注释元数据的守护进程配置文件
+  （`/etc/smooth-scroll/smooth-scroll.toml`）。表单根据文件中的
+  `@label-*`、`@type`、`@unit`、`@group`、`@enum`、`@depends-on` 和
+  `@disabled-when` 注释生成。写入前会校验所有值，并保留注释、键顺序以及
+  不可编辑的配置段。
+- **服务**：显示 `smooth-scroll.service` 的状态，可以启动、停止、重启服务，
+  并控制是否开机自动启动。
+
+界面提供英文和简体中文。语言选择遵循 Plasma/KDE 的区域设置。
+
+## 依赖
+
+- KDE Plasma 6 / Qt 6.5 或更高版本
+- KF6 CoreAddons、I18n、KCMUtils 和 WidgetsAddons 开发文件
+- CMake 3.20 或更高版本、C++17 编译器和 gettext 的 `msgfmt`
+- systemd 和 PolicyKit（`pkexec`）
+- 首次构建需要网络访问，因为 CMake 会下载 toml++
+
+在 Debian/Ubuntu 上，开发包通常可以通过以下命令安装：
+
+```bash
+sudo apt install build-essential cmake gettext \
+  qt6-base-dev libkf6coreaddons-dev libkf6i18n-dev \
+  libkf6kcmutils-dev libkf6widgetsaddons-dev pkexec
+```
+
+## 构建与安装
+
+```bash
+cmake -S extensions/kde-setting -B build/kde-setting \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build/kde-setting --parallel
+sudo cmake --install build/kde-setting
+```
+
+安装内容：
+
+- `kcm_smooth_scroll.so`：安装到 Plasma 6 系统设置插件目录
+- `smooth-scroll-config-helper`：安装到 KDE libexec 目录
+- 简体中文翻译目录：安装到 KDE locale 目录
+
+该辅助程序没有 setuid 位。只有当当前用户无法写入配置文件时，才会通过
+`pkexec` 以 root 身份启动它。
+
+打开 **系统设置 → 鼠标和触摸板 → 平滑滚动**（英文：**System Settings →
+Mouse & Touchpad → Smooth Scroll**），或者运行：
+
+```bash
+kcmshell6 kcm_smooth_scroll
+```
+
+也可以在系统设置中搜索 “Smooth Scroll” 找到该模块。
+
+## 配置标签页
+
+该标签页按守护进程配置中的分组排列：设备、滚动、制动、拖拽视图、自动滚动、
+高级，随后是为每个 `[[profiles]]` 条目生成的页面。如果字段的元数据包含
+`@depends-on` 或 `@disabled-when`，在依赖条件满足前该字段会被禁用。对于
+有范围限制的数值字段，界面会同时提供滑块和数值框；`@unit` 单位显示在
+控件旁边，字段说明可以通过旁边的 `?` 按钮查看。
+
+修改会先保存在本地，点击 **应用** 后才会写入。保存流程如下：
+
+1. 校验表单中的每个值；
+2. 写入临时文件，并请求 PolicyKit 以 root 身份运行辅助程序；
+3. 校验 TOML，并要求辅助程序中存在 `@config_version`；
+4. 将原文件保留为 `smooth-scroll.toml.bak`，然后原子替换配置文件。
+
+如果配置文件尚不存在，模块会显示内置默认值，点击 **应用** 会创建该文件。
+**恢复默认值** 只会修改表单内容，在点击应用之前不会写入文件。
+
+守护进程只会在启动时读取一次配置。应用修改后，请打开 **服务** 标签页并点击
+**重启**，使修改生效。
+
+如果 PolicyKit 授权被拒绝或取消，界面会显示错误，表单会保留已修改的内容，
+方便重试。
+
+## 服务标签页
+
+服务标签页会显示以下状态之一：
+
+- **运行中**：`smooth-scroll.service` 处于活动状态
+- **已停止**：单元存在，但没有运行
+- **未安装**：找不到单元文件
+- **权限被拒绝**：PolicyKit 或 systemd 拒绝了请求
+- **未知**：无法查询 systemd 或系统 D-Bus
+
+**启动**、**停止** 和 **重启** 会操作 `smooth-scroll.service`。
+停止前会请求确认。**开机自动启动** 对应 systemd 的单元文件状态：启用会将单元
+加入 `graphical.target`，禁用前会请求确认。文件状态为 `static` 或
+`masked` 的单元无法从模块中启用或禁用。
+
+状态每五秒刷新一次，点击 **刷新** 也会立即刷新。
+
+配置说明下方的 **服务日志** 会显示最近的 80 条 journal 记录，每十秒刷新
+一次。页面高度足够时显示，窗口过小时自动隐藏。若当前用户无法读取系统日志，
+日志区会提示加入 `systemd-journal` 组并重新登录。
+
+## 测试
+
+```bash
+cmake -S extensions/kde-setting -B build/kde-setting -DBUILD_TESTING=ON
+ctest --test-dir build/kde-setting --output-on-failure
+```
+
+测试覆盖配置解析与编辑、辅助程序的校验与原子写入流程、服务状态映射以及 KCM
+元数据。测试不会启动或停止真实服务。
+
+## 说明
+
+- 所有可见字符串都使用 `smooth-scroll-settings` 翻译域。字段标签和描述来自
+  配置文件中的 `@label-en`/`@label-zh` 和 `@desc-en`/`@desc-zh` 注释。
+- 解析器会保留注释和未知键，但表单中只显示带有注释元数据的字段。
+- 如果需要在没有 root 权限的情况下本地测试，可以让模块指向一个可写文件：
+  ```bash
+  SMOOTH_SCROLL_CONFIG=/tmp/smooth-scroll.toml \
+  SMOOTH_SCROLL_CONFIG_WRITER=direct kcmshell6 kcm_smooth_scroll
+  ```
+  这样会绕过 PolicyKit，只应配合测试文件使用。

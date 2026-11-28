@@ -1,0 +1,230 @@
+# Simplified Chinese translation for smooth-scroll-settings.
+# Copyright (C) 2026 Smooth Scroll contributors
+# This file is distributed under the same license as the kde-setting package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: smooth-scroll-settings 1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-27 09:09+0800\n"
+"PO-Revision-Date: 2026-11-27 09:09+0800\n"
+"Last-Translator: Smooth Scroll contributors\n"
+"Language-Team: Chinese (Simplified) <zh_CN@li.org>\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "These settings are stored in the Smooth Scroll daemon configuration. Changes take effect after the background service is restarted."
+msgstr "这些设置保存在平滑滚动后台服务的配置文件中。更改会在后台服务重启后生效。"
+
+msgid "Reload"
+msgstr "重新加载"
+
+msgid "Discard changes?"
+msgstr "放弃更改？"
+
+msgid "Reloading discards the changes you have not applied yet."
+msgstr "重新加载将放弃尚未应用的更改。"
+
+msgid "Restore Defaults"
+msgstr "恢复默认值"
+
+msgid "Configuration file: %1"
+msgstr "配置文件：%1"
+
+msgid "The configuration could not be loaded: %1"
+msgstr "无法加载配置：%1"
+
+msgid "Fix the file or restore the default configuration, then reload."
+msgstr "请修复该文件或恢复默认配置，然后重新加载。"
+
+msgid "No configuration file was found. Built-in defaults are shown; Apply creates the file."
+msgstr "未找到配置文件。当前显示内置默认值；点击应用将创建文件。"
+
+msgid "Loaded %1."
+msgstr "已加载 %1。"
+
+msgid "Profile: %1"
+msgstr "配置方案：%1"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "Scrolling"
+msgstr "滚动"
+
+msgid "Braking"
+msgstr "制动"
+
+msgid "Drag View"
+msgstr "拖拽视图"
+
+msgid "Auto Scroll"
+msgstr "自动滚动"
+
+msgid "Advanced"
+msgstr "高级"
+
+msgid "Changes are not applied yet."
+msgstr "更改尚未应用。"
+
+msgid "One vendor:product pair per device, separated by commas."
+msgstr "每个设备一个 vendor:product 对，用逗号分隔。"
+
+msgid "Requires %1."
+msgstr "需要启用 %1。"
+
+msgid "Unavailable while %1 is enabled."
+msgstr "启用 %1 时不可用。"
+
+msgid "The value of %1 is invalid."
+msgstr "%1 的值无效。"
+
+msgid "Saving failed: %1"
+msgstr "保存失败：%1"
+
+msgid "The file was saved, but reloading it failed: %1"
+msgstr "文件已保存，但重新加载失败：%1"
+
+msgid "Saved. Restart the background service to apply the new settings."
+msgstr "已保存。重启后台服务以应用新设置。"
+
+msgid "Built-in defaults are not available."
+msgstr "内置默认值不可用。"
+
+msgid "Built-in defaults are invalid: %1"
+msgstr "内置默认值无效：%1"
+
+msgid "Defaults restored. Click Apply to save them."
+msgstr "已恢复默认值。点击应用以保存。"
+
+msgid "Configuration"
+msgstr "配置"
+
+msgid "Service"
+msgstr "服务"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Not installed"
+msgstr "未安装"
+
+msgid "Permission denied"
+msgstr "权限不足"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Background service"
+msgstr "后台服务"
+
+msgid "Start"
+msgstr "启动"
+
+msgid "The service was started."
+msgstr "服务已启动。"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stop Smooth Scroll?"
+msgstr "停止平滑滚动？"
+
+msgid "Stopping the service disables smooth scrolling until it is started again."
+msgstr "停止服务将禁用平滑滚动，直到再次启动。"
+
+msgid "The service was stopped."
+msgstr "服务已停止。"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "The service was restarted with the current configuration."
+msgstr "已使用当前配置重启服务。"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Start automatically at boot"
+msgstr "开机时自动启动"
+
+msgid "The daemon reads %1 only at startup. Use Restart after changing the configuration."
+msgstr "后台服务仅在启动时读取 %1。更改配置后请使用“重启”。"
+
+msgid "Service log"
+msgstr "服务日志"
+
+msgid "No log entries."
+msgstr "无日志条目。"
+
+msgid "The system journal is not readable by the current user. Add the user to the systemd-journal group and log in again."
+msgstr "当前用户无法读取系统日志。请将此用户加入 systemd-journal 组并重新登录。"
+
+msgid "The service log could not be read: %1"
+msgstr "无法读取服务日志：%1"
+
+msgid "The service log could not be read: journalctl is not available."
+msgstr "无法读取服务日志：journalctl 不可用。"
+
+msgid "journalctl exited with code %1."
+msgstr "journalctl 以代码 %1 退出。"
+
+msgid "The system D-Bus is not available."
+msgstr "系统 D-Bus 不可用。"
+
+msgid "%1 is not installed."
+msgstr "未安装 %1。"
+
+msgid "unknown"
+msgstr "未知"
+
+msgid "Unit state: %1 · Autostart: %2"
+msgstr "单元状态：%1 · 自动启动：%2"
+
+msgid "Authorization was cancelled or denied. The service state was not changed."
+msgstr "授权被取消或被拒绝，服务未做更改。"
+
+msgid "The systemd request %1 failed."
+msgstr "systemd 请求 %1 失败。"
+
+msgid "This unit cannot be enabled or disabled because its file state is %1."
+msgstr "该单元的文件状态为 %1，无法启用或禁用。"
+
+msgid "Checking…"
+msgstr "正在检查…"
+
+msgid "Contacting systemd…"
+msgstr "正在连接 systemd…"
+
+msgid "Disable Smooth Scroll at boot?"
+msgstr "禁用开机自动启动平滑滚动？"
+
+msgid "The background service will no longer start automatically when the computer starts."
+msgstr "后台服务将不再在计算机启动时自动启动。"
+
+msgid "The service will start automatically at boot."
+msgstr "服务将在开机时自动启动。"
+
+msgid "The service will no longer start automatically at boot."
+msgstr "服务将不再在开机时自动启动。"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Static"
+msgstr "静态"
+
+msgid "Masked"
+msgstr "已屏蔽"
