@@ -44,6 +44,9 @@ set(SMOOTH_SCROLL_SETTINGS_SOURCES
   src/config_page.cpp
   src/service_page.cpp
   src/secondary_text.cpp
+  src/scroll_simulation.cpp
+  src/scroll_chart.cpp
+  src/scroll_report.cpp
   resources.qrc
 )
 
@@ -114,6 +117,15 @@ if(BUILD_TESTING)
   add_test(NAME config_page COMMAND test_config_page)
   set_tests_properties(config_page PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;XDG_DATA_DIRS=${CMAKE_CURRENT_BINARY_DIR}:$ENV{XDG_DATA_DIRS}")
+
+  add_executable(test_scroll_simulation tests/scroll_simulation_test.cpp)
+  target_link_libraries(test_scroll_simulation PRIVATE smooth_scroll_settings Qt6::Test)
+  add_test(NAME scroll_simulation COMMAND test_scroll_simulation)
+
+  add_executable(test_scroll_report tests/scroll_report_test.cpp)
+  target_link_libraries(test_scroll_report PRIVATE smooth_scroll_settings Qt6::Test)
+  add_test(NAME scroll_report COMMAND test_scroll_report)
+  set_tests_properties(scroll_report PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_executable(test_service_page tests/service_page_test.cpp)
   target_link_libraries(test_service_page PRIVATE smooth_scroll_settings Qt6::Test)

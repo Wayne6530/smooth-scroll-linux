@@ -228,3 +228,105 @@ msgstr "静态"
 
 msgid "Masked"
 msgstr "已屏蔽"
+
+msgid "Scroll report"
+msgstr "滚动报表"
+
+msgid "Scenario"
+msgstr "场景"
+
+msgid "Distance"
+msgstr "总距离"
+
+msgid "Duration"
+msgstr "时长"
+
+msgid "Speed over time"
+msgstr "速度曲线"
+
+msgid "Displacement over time"
+msgstr "位移曲线"
+
+msgid "No data"
+msgstr "无数据"
+
+msgid "Current"
+msgstr "当前"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Default: %1"
+msgstr "默认：%1"
+
+msgid "%1 ms"
+msgstr "%1 毫秒"
+
+msgid "Single tick"
+msgstr "单次滚动"
+
+msgid "Slow scroll"
+msgstr "慢速滚动"
+
+msgid "Fast scroll"
+msgstr "快速滚动"
+
+msgid "Multi-burst"
+msgstr "连续多段"
+
+msgid "Waiting for configuration."
+msgstr "等待配置。"
+
+msgid "No scroll data for this scenario."
+msgstr "此场景没有滚动数据。"
+
+msgid "The simulation was truncated."
+msgstr "模拟结果已截断。"
+
+msgid "Smooth mode must be 0, 1, or 2."
+msgstr "平滑模式必须为 0、1 或 2。"
+
+msgid "The wheel tick distance must be positive."
+msgstr "单次滚轮距离必须为正数。"
+
+msgid "The tick interval must be positive."
+msgstr "tick 间隔必须为正数。"
+
+msgid "Damping must be positive."
+msgstr "阻尼必须为正数。"
+
+msgid "The deceleration range is invalid."
+msgstr "减速度范围无效。"
+
+msgid "The speed values must not be negative."
+msgstr "速度值不能为负数。"
+
+msgid "The speed smoothing window must be positive."
+msgstr "速度平滑窗口必须为正数。"
+
+msgid "The speed change limits are invalid."
+msgstr "速度变化限制无效。"
+
+msgid "The reverse braking limits are invalid."
+msgstr "反向制动限制无效。"
+
+msgid "The simulation has no events."
+msgstr "模拟没有事件。"
+
+msgid "Disabled (0)"
+msgstr "禁用(0)"
+
+msgid "Left (272)"
+msgstr "左键(272)"
+
+msgid "Right (273)"
+msgstr "右键(273)"
+
+msgid "Middle (274)"
+msgstr "中键(274)"
+
+msgid "Side (275)"
+msgstr "侧键(275)"
+
+msgid "Extra (276)"
+msgstr "额外键(276)"

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Wayne6530
 
 #include "config_page.h"
+#include "scroll_report.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -10,10 +11,12 @@
 #include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QListWidget>
+#include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
+#include <QTest>
 #include <QToolButton>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -65,16 +68,52 @@ int main(int argc, char** argv)
   ConfigPage page;
   check(page.load(), "the page loads the configuration");
   check(!page.isDirty(), "the page starts clean");
-  check(page.findChild<QListWidget*>(QStringLiteral("configSections")) != nullptr, "the section list exists");
-  auto* sections = page.findChild<QListWidget*>(QStringLiteral("configSections"));
-  check(sections && sections->count() >= 7, "groups and profiles are listed");
-  const QList<QScrollArea*> areas = page.findChildren<QScrollArea*>();
-  check(!areas.isEmpty(), "configuration pages use scroll areas");
-  bool horizontalBarsHidden = true;
-  for (QScrollArea* area : areas)
-    horizontalBarsHidden = horizontalBarsHidden
-                              && area->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff;
-  check(horizontalBarsHidden, "configuration pages do not show horizontal scrollbars");
+  auto* accordion = page.findChild<QScrollArea*>(QStringLiteral("configAccordion"));
+  check(accordion != nullptr, "the accordion scroll area exists");
+  int sectionCount = 0;
+  for (QPushButton* header : page.findChildren<QPushButton*>())
+  {
+    if (header->objectName().startsWith(QStringLiteral("sectionHeader_")))
+      ++sectionCount;
+  }
+  check(sectionCount >= 7, "groups and profiles have accordion headers");
+  auto* scrollHeader = page.findChild<QPushButton*>(QStringLiteral("sectionHeader_scroll"));
+  auto* deviceHeader = page.findChild<QPushButton*>(QStringLiteral("sectionHeader_device"));
+  auto* scrollContent = page.findChild<QWidget*>(QStringLiteral("sectionContent_scroll"));
+  auto* deviceContent = page.findChild<QWidget*>(QStringLiteral("sectionContent_device"));
+  check(scrollHeader && scrollHeader->isChecked(), "Scrolling is expanded by default");
+  check(scrollContent && !scrollContent->isHidden(), "the Scrolling fields are visible");
+  check(deviceHeader && !deviceHeader->isChecked(), "other groups start collapsed");
+  check(deviceContent && deviceContent->isHidden(), "collapsed fields stay hidden");
+  if (scrollHeader)
+  {
+    scrollHeader->click();
+    check(scrollContent->isHidden(), "clicking a header collapses the section");
+    scrollHeader->click();
+    check(!scrollContent->isHidden(), "clicking the header again expands it");
+    check(scrollHeader->focusPolicy() != Qt::NoFocus, "accordion headers are keyboard focusable");
+    scrollHeader->setFocus();
+    QTest::keyClick(scrollHeader, Qt::Key_Space);
+    check(scrollContent->isHidden(), "Space collapses a focused header");
+    QTest::keyClick(scrollHeader, Qt::Key_Space);
+    check(!scrollContent->isHidden(), "Space expands the focused header again");
+  }
+  check(accordion && accordion->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff,
+        "the accordion does not show a horizontal scrollbar");
+  auto* report = page.findChild<ScrollReportWidget*>(QStringLiteral("scrollReport"));
+  check(report != nullptr, "the native scroll report exists");
+  page.resize(594, 446);
+  page.show();
+  QTest::qWait(60);
+  auto* reportScroll = page.findChild<QScrollArea*>(QStringLiteral("reportScroll"));
+  check(reportScroll && reportScroll->verticalScrollBar()->maximum() > 0,
+        "the report scrolls internally at 594x446");
+  if (report)
+  {
+    QTest::qWait(140);
+    check(report->hasData(), "the report is populated from the loaded configuration");
+    check(report->hasDefaultData(), "the report has a default overlay");
+  }
   check(page.findChild<QCheckBox*>(QStringLiteral("editor_wheel_passthrough")) != nullptr,
         "the wheel passthrough checkbox exists");
   auto* wheel = page.findChild<QCheckBox*>(QStringLiteral("editor_wheel_passthrough"));
@@ -87,6 +126,23 @@ int main(int argc, char** argv)
   check(!smooth->isEnabled(), "smooth mode is disabled when wheel passthrough is enabled");
   wheel->setChecked(false);
   check(smooth->isEnabled(), "smooth mode is enabled again when passthrough is off");
+
+  const auto checkButtonCombo = [&page](const char* objectName, const QString& code) {
+    auto* combo = page.findChild<QComboBox*>(QString::fromLatin1(objectName));
+    check(combo != nullptr, "a pointer-button field uses a combo box");
+    if (!combo)
+      return;
+    check(combo->count() == 6, "a pointer-button combo lists the six documented choices");
+    check(combo->currentText() != code, "a pointer-button choice is not shown as a bare number");
+    check(combo->currentText().contains(code), "a pointer-button choice keeps its raw code");
+    check(combo->itemText(1) != QStringLiteral("272"),
+          "the left-button choice is not shown as a bare number");
+    check(combo->itemText(1).contains(QStringLiteral("272")),
+          "the left-button choice keeps its raw code");
+  };
+  checkButtonCombo("editor_free_spin_button", QStringLiteral("273"));
+  checkButtonCombo("editor_drag_view_button", QStringLiteral("274"));
+  checkButtonCombo("editor_auto_scroll_button", QStringLiteral("0"));
 
   for (const QString& rowName : {QStringLiteral("field_wheel_passthrough"),
                                   QStringLiteral("field_damping")})
@@ -107,15 +163,27 @@ int main(int argc, char** argv)
   check(dampingLayout != nullptr, "the damping field row has a horizontal layout");
   if (dampingLayout)
   {
-    check(dampingLayout->count() == 3, "a slider row keeps its label, spacer and control");
-    check(dampingLayout->itemAt(1)->spacerItem() != nullptr,
-          "a slider row reserves stretch before its control");
+    check(dampingLayout->count() == 2, "a slider row keeps its label and control");
+    check(dampingLayout->itemAt(1)->widget() != nullptr && dampingLayout->stretch(1) >= 2,
+          "a slider row gives the remaining width to its control");
   }
+
+  int fieldCount = 0;
+  for (QWidget* widget : page.findChildren<QWidget*>())
+  {
+    if (widget->objectName().startsWith(QStringLiteral("field_")))
+      ++fieldCount;
+  }
+  check(fieldCount == 50, "all fifty annotated fields survive the accordion migration");
 
   auto* help = page.findChild<QToolButton*>(QStringLiteral("help_damping"));
   check(help && !help->toolTip().isEmpty(), "the damping help button carries the description");
   auto* unit = page.findChild<QLabel*>(QStringLiteral("unit_max_reverse_scroll_braking_microseconds"));
   check(unit && unit->text() == QStringLiteral("us"), "the unit suffix is shown");
+
+  auto* reportDuration = report ? report->findChild<QLabel*>(QStringLiteral("reportDurationValue"))
+                                : nullptr;
+  const QString reportDurationBefore = reportDuration ? reportDuration->text() : QString();
 
   auto* damping = page.findChild<QDoubleSpinBox*>(QStringLiteral("editor_damping"));
   check(damping != nullptr, "the damping editor exists");
@@ -127,9 +195,14 @@ int main(int argc, char** argv)
     check(qAbs(damping->value() - 20.0) < 0.001, "the slider updates the spin box");
     damping->setValue(4.25);
     check(qAbs(slider->value() - 213) <= 1, "the spin box updates the slider");
+    QTest::qWait(140);
+    check(reportDuration && reportDuration->text() != reportDurationBefore,
+          "editing a field updates the report before Apply");
     check(page.isDirty(), "editing a value marks the page dirty");
     check(page.save(), "the page saves the configuration");
     check(!page.isDirty(), "the page is clean after a successful save");
+    QTest::qWait(140);
+    check(report && report->hasData(), "the report survives a successful save");
     QFile file(path);
     check(file.open(QIODevice::ReadOnly | QIODevice::Text), "the saved file is readable");
     const QString saved = QString::fromUtf8(file.readAll());
