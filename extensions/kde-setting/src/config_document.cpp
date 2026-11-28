@@ -491,6 +491,22 @@ bool ConfigDocument::setValue(int index, const QVariant& value)
   return true;
 }
 
+bool ConfigDocument::setDerivedValue(int index, const QVariant& value)
+{
+  if (index < 0 || index >= m_fields.size())
+    return false;
+  Field& field = m_fields[index];
+  Field candidate = field;
+  candidate.value = value;
+  QString error;
+  serializeValue(candidate, &error);
+  if (!error.isEmpty())
+    return false;
+  field.value = value;
+  field.dirty = true;
+  return true;
+}
+
 QStringList ConfigDocument::groups() const
 {
   QStringList result;

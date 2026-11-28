@@ -10,6 +10,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QScrollArea;
@@ -61,10 +62,15 @@ private:
   void clearSections();
   QWidget* createSection(const QString& title, const QString& sectionId,
                          const QVector<int>& fieldIndices, int profile, bool expanded);
+  QWidget* createWheelEffectRow();
   QWidget* createFieldRow(int fieldIndex);
   QWidget* createEditor(const Field& field, int fieldIndex);
   QSlider* createValueSlider(const Field& field, QWidget* editor, QWidget* parent);
   void applyDocumentToEditors();
+  void syncWheelEffect();
+  void setInstantPreset(bool instant);
+  void refreshInstantDerivedValues();
+  QVariantMap wheelEffectInputs() const;
   void updateDependencies();
   void updateStatus();
   void setStatus(const QString& text, bool error);
@@ -90,6 +96,8 @@ private:
   QVBoxLayout* m_sectionsLayout = nullptr;
   QVector<QPushButton*> m_sectionHeaders;
   ScrollReportWidget* m_report = nullptr;
+  QComboBox* m_wheelEffect = nullptr;
+  QToolButton* m_wheelEffectHelp = nullptr;
   QSplitter* m_splitter = nullptr;
   LiveScrollPane* m_livePane = nullptr;
   QToolButton* m_liveToggle = nullptr;
@@ -99,6 +107,9 @@ private:
   QPushButton* m_reloadButton = nullptr;
   QPushButton* m_defaultsButton = nullptr;
   QVariantMap m_defaultValues;
+  QVariantMap m_savedSmoothValues;
+  bool m_savedSmoothValuesValid = false;
+  bool m_instantActive = false;
   QString m_status;
   bool m_loading = false;
   bool m_loadFailed = false;

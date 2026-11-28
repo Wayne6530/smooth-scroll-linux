@@ -4,6 +4,7 @@
 #include "config_page.h"
 
 #include "config_writer.h"
+#include "instant_scroll.h"
 #include "live_scroll.h"
 #include "scroll_report.h"
 #include "secondary_text.h"
@@ -32,6 +33,7 @@
 #include <QVBoxLayout>
 #include <KLocalizedString>
 
+#include <cmath>
 #include <limits>
 
 namespace
@@ -89,6 +91,16 @@ QStringList pointerButtonLabels()
       i18nd("smooth-scroll-settings", "Side (275)"),
       i18nd("smooth-scroll-settings", "Extra (276)"),
   };
+}
+
+QString wheelEffectDescription(bool instant)
+{
+  if (instant)
+    return i18nd("smooth-scroll-settings",
+                 "Each wheel event immediately emits the selected distance, without inertia. "
+                 "Smoothing parameters are calculated automatically. Switch to smooth scrolling "
+                 "to edit them. Auto Scroll and Drag View remain independently configurable.");
+  return i18nd("smooth-scroll-settings", "Tune the smoothing model and inertia below.");
 }
 
 bool isKeyboardKeyField(const QString& key)
@@ -471,6 +483,7 @@ bool ConfigPage::load()
   m_loadFailed = false;
   rebuildSections();
   applyDocumentToEditors();
+  syncWheelEffect();
   updateDependencies();
   updateReport();
   if (usedDefaults)
@@ -582,7 +595,13 @@ QWidget* ConfigPage::createSection(const QString& title, const QString& sectionI
   contentLayout->setContentsMargins(8, 4, 6, 8);
   contentLayout->setSpacing(8);
   for (int index : fieldIndices)
+  {
+    const Field& field = m_document.fields().at(index);
     contentLayout->addWidget(createFieldRow(index));
+    if (profile < 0 && sectionId == QStringLiteral("scroll")
+        && field.meta.key == QStringLiteral("wheel_passthrough"))
+      contentLayout->addWidget(createWheelEffectRow());
+  }
   content->setVisible(expanded);
   layout->addWidget(content);
 
@@ -595,6 +614,165 @@ QWidget* ConfigPage::createSection(const QString& title, const QString& sectionI
   Q_UNUSED(profile);
   m_sectionHeaders.push_back(header);
   return section;
+}
+
+QWidget* ConfigPage::createWheelEffectRow()
+{
+  auto* row = new QWidget(m_sectionsContent);
+  row->setObjectName(QStringLiteral("wheelEffectRow"));
+  auto* layout = new QHBoxLayout(row);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(8);
+
+  auto* labelWidget = new QWidget(row);
+  labelWidget->setFixedWidth(108);
+  auto* labelLayout = new QHBoxLayout(labelWidget);
+  labelLayout->setContentsMargins(0, 0, 0, 0);
+  labelLayout->setSpacing(4);
+
+  auto* label = new QLabel(i18nd("smooth-scroll-settings", "Wheel Effect"), labelWidget);
+  label->setWordWrap(true);
+  label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  QFont labelFont = label->font();
+  labelFont.setBold(true);
+  label->setFont(labelFont);
+  labelLayout->addWidget(label, 0, Qt::AlignTop);
+
+  m_wheelEffectHelp = new QToolButton(labelWidget);
+  m_wheelEffectHelp->setObjectName(QStringLiteral("help_wheel_effect"));
+  m_wheelEffectHelp->setText(QStringLiteral("?"));
+  m_wheelEffectHelp->setAutoRaise(true);
+  m_wheelEffectHelp->setFixedSize(22, 22);
+  m_wheelEffectHelp->setCursor(Qt::WhatsThisCursor);
+  m_wheelEffectHelp->setToolTip(wheelEffectDescription(false));
+  m_wheelEffectHelp->setAccessibleName(wheelEffectDescription(false));
+  connect(m_wheelEffectHelp, &QToolButton::clicked, m_wheelEffectHelp, [this] {
+    const QString text = wheelEffectDescription(m_instantActive);
+    QToolTip::showText(m_wheelEffectHelp->mapToGlobal(
+                           QPoint(m_wheelEffectHelp->width() / 2, m_wheelEffectHelp->height())),
+                       text, m_wheelEffectHelp);
+  });
+  labelLayout->addWidget(m_wheelEffectHelp, 0, Qt::AlignTop);
+  labelLayout->addStretch(1);
+  layout->addWidget(labelWidget, 0, Qt::AlignTop);
+
+  m_wheelEffect = new QComboBox(row);
+  m_wheelEffect->setObjectName(QStringLiteral("editor_wheel_effect"));
+  m_wheelEffect->setAccessibleName(i18nd("smooth-scroll-settings", "Wheel Effect"));
+  m_wheelEffect->addItem(i18nd("smooth-scroll-settings", "Smooth scrolling"), 0);
+  m_wheelEffect->addItem(i18nd("smooth-scroll-settings", "Instant scrolling"), 1);
+  m_wheelEffect->setToolTip(wheelEffectDescription(false));
+  connect(m_wheelEffect, &QComboBox::currentIndexChanged, this, [this](int index) {
+    if (m_loading)
+      return;
+    setInstantPreset(m_wheelEffect->itemData(index).toInt() == 1);
+  });
+  layout->addWidget(m_wheelEffect, 1);
+  return row;
+}
+
+QVariantMap ConfigPage::wheelEffectInputs() const
+{
+  QVariantMap values;
+  QStringList keys = InstantScroll::managedKeys();
+  keys << QStringLiteral("wheel_tick_distance")
+       << QStringLiteral("tick_interval_microseconds");
+  for (const QString& key : keys)
+  {
+    QVariant value;
+    if (valueForKey(key, -1, &value))
+      values.insert(key, value);
+  }
+  return values;
+}
+
+void ConfigPage::syncWheelEffect()
+{
+  if (!m_wheelEffect)
+    return;
+  const QVariantMap values = wheelEffectInputs();
+  m_instantActive = InstantScroll::matches(values);
+  {
+    QSignalBlocker blocker(m_wheelEffect);
+    m_wheelEffect->setCurrentIndex(m_instantActive ? 1 : 0);
+  }
+  const QString description = wheelEffectDescription(m_instantActive);
+  m_wheelEffect->setToolTip(description);
+  if (m_wheelEffectHelp)
+  {
+    m_wheelEffectHelp->setToolTip(description);
+    m_wheelEffectHelp->setAccessibleName(description);
+  }
+}
+
+void ConfigPage::setInstantPreset(bool instant)
+{
+  if (instant == m_instantActive)
+    return;
+
+  if (instant)
+  {
+    const QVariantMap current = wheelEffectInputs();
+    m_savedSmoothValues = current;
+    m_savedSmoothValuesValid = current.contains(QStringLiteral("smooth_mode"))
+                               && current.contains(QStringLiteral("damping"))
+                               && current.contains(QStringLiteral("min_deceleration"))
+                               && current.contains(QStringLiteral("max_deceleration"));
+    QVariantMap values = current;
+    InstantScroll::apply(&values);
+    for (const QString& key : InstantScroll::managedKeys())
+    {
+      const int index = fieldIndexForKey(key, -1);
+      if (index >= 0 && values.contains(key))
+        m_document.setDerivedValue(index, values.value(key));
+    }
+  }
+  else
+  {
+    QVariantMap fallback = m_defaultValues;
+    if (!fallback.contains(QStringLiteral("smooth_mode")))
+      fallback.insert(QStringLiteral("smooth_mode"), 2);
+    if (!fallback.contains(QStringLiteral("damping")))
+      fallback.insert(QStringLiteral("damping"), 3.1);
+    if (!fallback.contains(QStringLiteral("min_deceleration")))
+      fallback.insert(QStringLiteral("min_deceleration"), 1420.0);
+    if (!fallback.contains(QStringLiteral("max_deceleration")))
+      fallback.insert(QStringLiteral("max_deceleration"), 6000.0);
+
+    for (const QString& key : InstantScroll::managedKeys())
+    {
+      const int index = fieldIndexForKey(key, -1);
+      if (index < 0)
+        continue;
+      QVariant value = fallback.value(key);
+      if (m_savedSmoothValuesValid && m_savedSmoothValues.contains(key))
+        value = m_savedSmoothValues.value(key);
+      m_document.setValue(index, value);
+    }
+  }
+
+  applyDocumentToEditors();
+  syncWheelEffect();
+  updateDependencies();
+  updateReport();
+  setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
+  emit dirtyChanged(true);
+}
+
+void ConfigPage::refreshInstantDerivedValues()
+{
+  if (!m_instantActive)
+    return;
+  const double rate = InstantScroll::deceleration(wheelEffectInputs());
+  if (!(rate > 0) || !std::isfinite(rate))
+    return;
+  for (const QString& key : {QStringLiteral("min_deceleration"),
+                             QStringLiteral("max_deceleration")})
+  {
+    const int index = fieldIndexForKey(key, -1);
+    if (index >= 0)
+      m_document.setDerivedValue(index, rate);
+  }
 }
 
 QWidget* ConfigPage::createFieldRow(int fieldIndex)
@@ -772,6 +950,8 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
         return;
       if (m_document.setValue(fieldIndex, value))
       {
+        refreshInstantDerivedValues();
+        syncWheelEffect();
         updateDependencies();
         updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
@@ -801,6 +981,8 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
         return;
       if (m_document.setValue(fieldIndex, value))
       {
+        refreshInstantDerivedValues();
+        syncWheelEffect();
         updateDependencies();
         updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
@@ -828,6 +1010,8 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
         return;
       if (m_document.setValue(fieldIndex, value))
       {
+        refreshInstantDerivedValues();
+        syncWheelEffect();
         updateDependencies();
         updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
@@ -854,6 +1038,8 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
         return;
       if (m_document.setValue(fieldIndex, value))
       {
+        refreshInstantDerivedValues();
+        syncWheelEffect();
         updateDependencies();
         updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
@@ -883,6 +1069,8 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
         return;
       if (m_document.setValue(fieldIndex, value))
       {
+        refreshInstantDerivedValues();
+        syncWheelEffect();
         updateDependencies();
         updateReport();
         setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
@@ -1155,6 +1343,15 @@ void ConfigPage::updateDependencies()
     const Field& field = m_document.fields().at(entry.fieldIndex);
     bool disabled = false;
     QString reason;
+    const bool instantHidden = m_instantActive && entry.profile < 0
+                               && InstantScroll::disabledKeys().contains(entry.key);
+    if (instantHidden)
+    {
+      disabled = true;
+      reason = i18nd("smooth-scroll-settings",
+                     "Calculated automatically or unused in instant scrolling mode. "
+                     "Switch to smooth scrolling to edit.");
+    }
     if (!field.meta.dependsOn.isEmpty())
     {
       QVariant dependency;
@@ -1184,6 +1381,26 @@ void ConfigPage::updateDependencies()
     control->setEnabled(!disabled);
     control->setToolTip(tip);
     entry.editor->setToolTip(tip);
+    if (entry.row)
+      entry.row->setVisible(!instantHidden);
+  }
+
+  if (m_wheelEffect)
+  {
+    QVariant passthrough;
+    const bool disabled = valueForKey(QStringLiteral("wheel_passthrough"), -1, &passthrough)
+                          && passthrough.toBool();
+    m_wheelEffect->setEnabled(!disabled);
+    QString tip = wheelEffectDescription(m_instantActive);
+    if (disabled)
+    {
+      const FieldMeta* meta = m_document.metadataFor(QStringLiteral("wheel_passthrough"));
+      tip = i18nd("smooth-scroll-settings", "Unavailable while %1 is enabled.",
+                  meta ? localizedLabel(*meta) : QStringLiteral("wheel_passthrough"));
+    }
+    m_wheelEffect->setToolTip(tip);
+    if (m_wheelEffectHelp)
+      m_wheelEffectHelp->setToolTip(wheelEffectDescription(m_instantActive));
   }
 }
 
@@ -1226,6 +1443,7 @@ bool ConfigPage::save()
     return false;
   }
   applyDocumentToEditors();
+  syncWheelEffect();
   updateDependencies();
   setStatus(i18nd("smooth-scroll-settings",
                   "Saved. Restart the background service to apply the new settings."),
@@ -1261,6 +1479,7 @@ void ConfigPage::defaults()
     m_loadFailed = false;
     rebuildSections();
     applyDocumentToEditors();
+    syncWheelEffect();
     updateDependencies();
     updateReport();
     setStatus(i18nd("smooth-scroll-settings", "Defaults restored. Click Apply to save them."), false);
@@ -1282,6 +1501,7 @@ void ConfigPage::defaults()
     }
   }
   applyDocumentToEditors();
+  syncWheelEffect();
   updateDependencies();
   updateReport();
   setStatus(i18nd("smooth-scroll-settings", "Defaults restored. Click Apply to save them."), false);
