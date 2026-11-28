@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -209,6 +210,107 @@ int main(int argc, char** argv)
     check(saved.contains(QStringLiteral("damping = 4.25")), "the edited value is saved");
     check(saved.contains(QStringLiteral("# @label-en: Damping")), "comments survive the save");
     check(!page.statusMessage().isEmpty(), "the page reports a save status");
+  }
+
+  auto* brakingKeys = page.findChild<QLineEdit*>(QStringLiteral("editor_keyboard_braking_keys"));
+  auto* passthroughKeys = page.findChild<QLineEdit*>(QStringLiteral("editor_keyboard_passthrough_keys"));
+  check(brakingKeys && passthroughKeys, "the keyboard binding editors exist");
+  if (brakingKeys && passthroughKeys)
+  {
+    check(brakingKeys->text() != QStringLiteral("42, 54"),
+          "keyboard braking keys are not shown as bare numbers");
+    check(brakingKeys->text().contains(QStringLiteral("42"))
+              && brakingKeys->text().contains(QStringLiteral("54")),
+          "keyboard braking keys keep their raw codes");
+    check(brakingKeys->text().contains(QStringLiteral("Shift")),
+          "keyboard braking keys show a key name");
+    check(passthroughKeys->text() != QStringLiteral("29, 97, 125, 126"),
+          "keyboard passthrough keys are not shown as bare numbers");
+    check(passthroughKeys->text().contains(QStringLiteral("29"))
+              && passthroughKeys->text().contains(QStringLiteral("97"))
+              && passthroughKeys->text().contains(QStringLiteral("125"))
+              && passthroughKeys->text().contains(QStringLiteral("126")),
+          "keyboard passthrough keys keep their raw codes");
+    check(passthroughKeys->text().contains(QStringLiteral("Ctrl"))
+              && passthroughKeys->text().contains(QStringLiteral("Meta")),
+          "keyboard passthrough keys show key names");
+
+    const QString labelled = QStringLiteral("29, Right Ctrl(97), 左 Meta(125), 126");
+    passthroughKeys->setText(labelled);
+    QTest::keyClick(passthroughKeys, Qt::Key_Return);
+    check(passthroughKeys->text() != labelled,
+          "a labelled key list is rewritten in the canonical format");
+    check(passthroughKeys->text().contains(QStringLiteral("(29)"))
+              && passthroughKeys->text().contains(QStringLiteral("(97)"))
+              && passthroughKeys->text().contains(QStringLiteral("(125)"))
+              && passthroughKeys->text().contains(QStringLiteral("(126)")),
+          "the canonical list keeps every key code");
+    check(passthroughKeys->text().contains(QStringLiteral("Ctrl"))
+              && passthroughKeys->text().contains(QStringLiteral("Meta")),
+          "the canonical list keeps every key name");
+
+    passthroughKeys->setText(QStringLiteral("29, 97, 125, 126, 999"));
+    QTest::keyClick(passthroughKeys, Qt::Key_Return);
+    check(passthroughKeys->text().endsWith(QStringLiteral("999")),
+          "an unknown key code stays a bare number");
+
+    passthroughKeys->setText(QStringLiteral("273, 42"));
+    QTest::keyClick(passthroughKeys, Qt::Key_Return);
+    check(passthroughKeys->text().startsWith(QStringLiteral("273"))
+              && !passthroughKeys->text().contains(QStringLiteral("273)")),
+          "mouse button codes are not labelled as keyboard keys");
+
+    const QStringList documentedCodes = {
+        QStringLiteral("1"),   QStringLiteral("14"),  QStringLiteral("15"),
+        QStringLiteral("28"),  QStringLiteral("29"),  QStringLiteral("42"),
+        QStringLiteral("54"),  QStringLiteral("56"),  QStringLiteral("57"),
+        QStringLiteral("58"),  QStringLiteral("59"),  QStringLiteral("60"),
+        QStringLiteral("61"),  QStringLiteral("62"),  QStringLiteral("63"),
+        QStringLiteral("64"),  QStringLiteral("65"),  QStringLiteral("66"),
+        QStringLiteral("67"),  QStringLiteral("68"),  QStringLiteral("69"),
+        QStringLiteral("70"),  QStringLiteral("87"),  QStringLiteral("88"),
+        QStringLiteral("97"),  QStringLiteral("100"), QStringLiteral("102"),
+        QStringLiteral("103"), QStringLiteral("104"), QStringLiteral("105"),
+        QStringLiteral("106"), QStringLiteral("107"), QStringLiteral("108"),
+        QStringLiteral("109"), QStringLiteral("110"), QStringLiteral("111"),
+        QStringLiteral("113"), QStringLiteral("114"), QStringLiteral("115"),
+        QStringLiteral("125"), QStringLiteral("126"),
+    };
+    passthroughKeys->setText(documentedCodes.join(QStringLiteral(", ")));
+    QTest::keyClick(passthroughKeys, Qt::Key_Return);
+    const QStringList namedParts = passthroughKeys->text().split(QStringLiteral(", "));
+    bool everyCodeNamed = namedParts.size() == documentedCodes.size();
+    for (const QString& part : namedParts)
+      everyCodeNamed = everyCodeNamed && part.contains(QLatin1Char('('));
+    check(everyCodeNamed, "every documented key code gets a key name");
+    passthroughKeys->setText(QStringLiteral("29, 97, 125, 126"));
+
+    auto* profilePassthrough =
+        page.findChild<QLineEdit*>(QStringLiteral("editor_profile0_keyboard_passthrough_keys"));
+    check(profilePassthrough != nullptr, "the profile keyboard binding editor exists");
+    if (profilePassthrough)
+    {
+      profilePassthrough->setText(QStringLiteral("Left Shift (42), 54"));
+      QTest::keyClick(profilePassthrough, Qt::Key_Return);
+      check(profilePassthrough->text() != QStringLiteral("Left Shift (42), 54"),
+            "a profile key list is rewritten in the canonical format");
+      check(profilePassthrough->text().contains(QStringLiteral("(42)"))
+                && profilePassthrough->text().contains(QStringLiteral("(54)")),
+            "the profile key list keeps every key code");
+      check(profilePassthrough->text().contains(QStringLiteral("Shift")),
+            "the profile key list shows key names");
+    }
+
+    check(page.save(), "the keyboard binding fields save");
+    QFile keyFile(path);
+    check(keyFile.open(QIODevice::ReadOnly | QIODevice::Text), "the saved key file is readable");
+    const QString keySaved = QString::fromUtf8(keyFile.readAll());
+    check(keySaved.contains(QStringLiteral("keyboard_braking_keys = [42, 54]")),
+          "keyboard braking keys are saved as an integer array");
+    check(keySaved.contains(QStringLiteral("keyboard_passthrough_keys = [29, 97, 125, 126]")),
+          "keyboard passthrough keys are saved as an integer array");
+    check(keySaved.contains(QStringLiteral("keyboard_passthrough_keys = [42, 54]")),
+          "profile keyboard keys are saved as an integer array");
   }
 
   ConfigPage invalid;
