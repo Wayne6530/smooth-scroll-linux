@@ -21,17 +21,53 @@
 
 - KDE Plasma 6 / Qt 6.5 或更高版本
 - KF6 CoreAddons、I18n、KCMUtils 和 WidgetsAddons 开发文件
-- CMake 3.20 或更高版本、C++17 编译器和 gettext 的 `msgfmt`
-- systemd 和 PolicyKit（`pkexec`）
+- CMake 3.20 或更高版本、Extra CMake Modules（ECM）、C++17 编译器、
+  gettext 的 `msgfmt` 和 `git`
+- systemd、PolicyKit（`pkexec`）和 `sudo`
 - 首次构建需要网络访问，因为 CMake 会下载 toml++
 
 在 Debian/Ubuntu 上，开发包通常可以通过以下命令安装：
 
 ```bash
-sudo apt install build-essential cmake gettext \
+sudo apt install build-essential cmake extra-cmake-modules gettext git \
   qt6-base-dev libkf6coreaddons-dev libkf6i18n-dev \
   libkf6kcmutils-dev libkf6widgetsaddons-dev pkexec
 ```
+
+## 快速安装
+
+在 Debian/Ubuntu、Fedora、Arch 或 openSUSE 的 KDE Plasma 6
+会话中，从仓库根目录运行：
+
+```bash
+./extensions/kde-setting/install.sh
+```
+
+请以普通桌面用户身份运行，不要使用 root。脚本会拒绝以 root
+安装，确认当前会话是 KDE Plasma 6，识别发行版和包管理器，只安装
+缺失的依赖，然后在 `build/kde-setting-install` 中配置、构建，
+并通过 `sudo cmake --install` 安装到 `/usr`。
+
+脚本支持 apt（Debian/Ubuntu）、dnf（Fedora/RHEL）、pacman（Arch）
+和 zypper（openSUSE）。不支持的发行版会退出，并给出需要手动安装的依赖
+列表。脚本不会添加第三方软件源，不会升级发行版，也不会安装、启动
+或重启 `smooth-scroll` 守护进程；`sudo` 只用于安装软件包和最后安装
+模块。
+
+如需在不改动系统的情况下检查环境并查看将执行的命令：
+
+```bash
+./extensions/kde-setting/install.sh --dry-run
+```
+
+`--dry-run` 会执行桌面环境、发行版和依赖检查，打印将要运行的软件包
+与构建命令，然后退出，不调用 `sudo`，也不改动系统。完整用法可通过
+`--help` 查看。如果当前桌面不是 KDE Plasma 6（包括 Plasma 5），脚本
+会向 stderr 说明检测结果，并以非 0 状态退出。
+
+安装完成后，打开
+**系统设置 → 鼠标和触摸板 → 鼠标滚轮**，或运行
+`kcmshell6 kcm_smooth_scroll`。
 
 ## 构建与安装
 
