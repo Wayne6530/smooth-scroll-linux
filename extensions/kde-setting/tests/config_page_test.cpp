@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Wayne6530
 
 #include "config_page.h"
+#include "key_binding_edit.h"
 #include "key_code.h"
 #include "live_scroll.h"
 #include "scroll_report.h"
@@ -15,6 +16,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QListView>
 #include <QPushButton>
 #include <QScrollArea>
@@ -25,6 +27,8 @@
 #include <QTest>
 #include <QToolButton>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QTextStream>
 
 using namespace SmoothScrollSettings;
@@ -476,80 +480,70 @@ int main(int argc, char** argv)
     check(!page.statusMessage().isEmpty(), "the page reports a save status");
   }
 
-  auto* brakingKeys = page.findChild<QLineEdit*>(QStringLiteral("editor_keyboard_braking_keys"));
-  auto* passthroughKeys = page.findChild<QLineEdit*>(QStringLiteral("editor_keyboard_passthrough_keys"));
+  auto* brakingKeys = page.findChild<KeyBindingEdit*>(QStringLiteral("editor_keyboard_braking_keys"));
+  auto* passthroughKeys = page.findChild<KeyBindingEdit*>(QStringLiteral("editor_keyboard_passthrough_keys"));
   check(brakingKeys && passthroughKeys, "the keyboard binding editors exist");
   if (brakingKeys && passthroughKeys)
   {
-    check(brakingKeys->text() != QStringLiteral("42, 54"),
+    check(brakingKeys->keyText() != QStringLiteral("42, 54"),
           "keyboard braking keys are not shown as bare numbers");
-    check(brakingKeys->text().contains(QStringLiteral("42"))
-              && brakingKeys->text().contains(QStringLiteral("54")),
+    check(brakingKeys->keyText().contains(QStringLiteral("42"))
+              && brakingKeys->keyText().contains(QStringLiteral("54")),
           "keyboard braking keys keep their raw codes");
-    check(brakingKeys->text().contains(QStringLiteral("Shift")),
+    check(brakingKeys->keyText().contains(QStringLiteral("Shift")),
           "keyboard braking keys show a key name");
-    check(passthroughKeys->text() != QStringLiteral("29, 97, 125, 126"),
+    check(passthroughKeys->keyText() != QStringLiteral("29, 97, 125, 126"),
           "keyboard passthrough keys are not shown as bare numbers");
-    check(passthroughKeys->text().contains(QStringLiteral("29"))
-              && passthroughKeys->text().contains(QStringLiteral("97"))
-              && passthroughKeys->text().contains(QStringLiteral("125"))
-              && passthroughKeys->text().contains(QStringLiteral("126")),
+    check(passthroughKeys->keyText().contains(QStringLiteral("29"))
+              && passthroughKeys->keyText().contains(QStringLiteral("97"))
+              && passthroughKeys->keyText().contains(QStringLiteral("125"))
+              && passthroughKeys->keyText().contains(QStringLiteral("126")),
           "keyboard passthrough keys keep their raw codes");
-    check(passthroughKeys->text().contains(QStringLiteral("Ctrl"))
-              && passthroughKeys->text().contains(QStringLiteral("Meta")),
+    check(passthroughKeys->keyText().contains(QStringLiteral("Ctrl"))
+              && passthroughKeys->keyText().contains(QStringLiteral("Meta")),
           "keyboard passthrough keys show key names");
 
     const QString labelled = QStringLiteral("29, Right Ctrl(97), 左 Meta(125), 126");
-    passthroughKeys->setText(labelled);
+    passthroughKeys->setKeyText(labelled);
     QTest::keyClick(passthroughKeys, Qt::Key_Return);
-    check(passthroughKeys->text() != labelled,
+    check(passthroughKeys->keyText() != labelled,
           "a labelled key list is rewritten in the canonical format");
-    check(passthroughKeys->text().contains(QStringLiteral("(29)"))
-              && passthroughKeys->text().contains(QStringLiteral("(97)"))
-              && passthroughKeys->text().contains(QStringLiteral("(125)"))
-              && passthroughKeys->text().contains(QStringLiteral("(126)")),
+    check(passthroughKeys->keyText().contains(QStringLiteral("(29)"))
+              && passthroughKeys->keyText().contains(QStringLiteral("(97)"))
+              && passthroughKeys->keyText().contains(QStringLiteral("(125)"))
+              && passthroughKeys->keyText().contains(QStringLiteral("(126)")),
           "the canonical list keeps every key code");
-    check(passthroughKeys->text().contains(QStringLiteral("Ctrl"))
-              && passthroughKeys->text().contains(QStringLiteral("Meta")),
+    check(passthroughKeys->keyText().contains(QStringLiteral("Ctrl"))
+              && passthroughKeys->keyText().contains(QStringLiteral("Meta")),
           "the canonical list keeps every key name");
 
-    passthroughKeys->setText(QStringLiteral("29, 97, 125, 126, 999"));
+    passthroughKeys->setKeyText(QStringLiteral("29, 97, 125, 126, 999"));
     QTest::keyClick(passthroughKeys, Qt::Key_Return);
-    check(passthroughKeys->text().endsWith(QStringLiteral("999")),
+    check(passthroughKeys->keyText().endsWith(QStringLiteral("999")),
           "an unknown key code stays a bare number");
 
-    passthroughKeys->setText(QStringLiteral("273, 42"));
+    passthroughKeys->setKeyText(QStringLiteral("273, 42"));
     QTest::keyClick(passthroughKeys, Qt::Key_Return);
-    check(passthroughKeys->text().startsWith(QStringLiteral("273"))
-              && !passthroughKeys->text().contains(QStringLiteral("273)")),
+    check(passthroughKeys->keyText().startsWith(QStringLiteral("273"))
+              && !passthroughKeys->keyText().contains(QStringLiteral("273)")),
           "mouse button codes are not labelled as keyboard keys");
 
-    const QStringList documentedCodes = {
-        QStringLiteral("1"),   QStringLiteral("14"),  QStringLiteral("15"),
-        QStringLiteral("28"),  QStringLiteral("29"),  QStringLiteral("42"),
-        QStringLiteral("54"),  QStringLiteral("56"),  QStringLiteral("57"),
-        QStringLiteral("58"),  QStringLiteral("59"),  QStringLiteral("60"),
-        QStringLiteral("61"),  QStringLiteral("62"),  QStringLiteral("63"),
-        QStringLiteral("64"),  QStringLiteral("65"),  QStringLiteral("66"),
-        QStringLiteral("67"),  QStringLiteral("68"),  QStringLiteral("69"),
-        QStringLiteral("70"),  QStringLiteral("87"),  QStringLiteral("88"),
-        QStringLiteral("97"),  QStringLiteral("100"), QStringLiteral("102"),
-        QStringLiteral("103"), QStringLiteral("104"), QStringLiteral("105"),
-        QStringLiteral("106"), QStringLiteral("107"), QStringLiteral("108"),
-        QStringLiteral("109"), QStringLiteral("110"), QStringLiteral("111"),
-        QStringLiteral("113"), QStringLiteral("114"), QStringLiteral("115"),
-        QStringLiteral("125"), QStringLiteral("126"),
-    };
-    passthroughKeys->setText(documentedCodes.join(QStringLiteral(", ")));
-    QTest::keyClick(passthroughKeys, Qt::Key_Return);
-    const QStringList namedParts = passthroughKeys->text().split(QStringLiteral(", "));
-    bool everyCodeNamed = namedParts.size() == documentedCodes.size();
-    for (const QString& part : namedParts)
-      everyCodeNamed = everyCodeNamed && part.contains(QLatin1Char('('));
+    const int documentedCodes[] = {1,  14, 15, 28, 29, 42, 54, 56, 57, 58, 59, 60,
+                                   61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 87, 88,
+                                   97, 100, 102, 103, 104, 105, 106, 107, 108, 109,
+                                   110, 111, 113, 114, 115, 125, 126};
+    bool everyCodeNamed = true;
+    for (int code : documentedCodes)
+    {
+      const QString label = keyboardKeyLabel(code);
+      everyCodeNamed = everyCodeNamed && label != QString::number(code)
+                       && label.contains(QStringLiteral("(%1)").arg(code));
+    }
     check(everyCodeNamed, "every documented key code gets a key name");
-    passthroughKeys->setText(QStringLiteral("29, 97, 125, 126"));
+    passthroughKeys->setKeyText(QStringLiteral("29, 97, 125, 126"));
+    QTest::keyClick(passthroughKeys, Qt::Key_Return);
 
-    check(page.findChild<QLineEdit*>(
+    check(page.findChild<KeyBindingEdit*>(
               QStringLiteral("editor_profile0_keyboard_passthrough_keys"))
               == nullptr,
           "the profile does not repeat the keyboard passthrough editor");
@@ -609,20 +603,20 @@ int main(int argc, char** argv)
     check(recordBraking->isChecked(), "clicking Record starts a key capture");
     pressKey(brakingKeys, Qt::Key_F13, 183);
     check(!recordBraking->isChecked(), "pressing a key ends the key capture");
-    check(brakingKeys->text().endsWith(QStringLiteral("183")),
+    check(brakingKeys->keyText().endsWith(QStringLiteral("183")),
           "the recorded key code is appended to the list");
     check(page.isDirty(), "recording a key marks the page dirty");
 
-    const QString afterRecord = brakingKeys->text();
+    const QString afterRecord = brakingKeys->keyText();
     recordBraking->click();
     pressKey(brakingKeys, Qt::Key_Escape, 9);
     check(!recordBraking->isChecked(), "Esc cancels the key capture");
-    check(brakingKeys->text() == afterRecord, "cancelling leaves the key list unchanged");
+    check(brakingKeys->keyText() == afterRecord, "cancelling leaves the key list unchanged");
 
     recordBraking->click();
     recordBraking->click();
     check(!recordBraking->isChecked(), "clicking Record again stops the key capture");
-    check(brakingKeys->text() == afterRecord,
+    check(brakingKeys->keyText() == afterRecord,
           "stopping the capture leaves the key list unchanged");
 
     recordBraking->click();
@@ -630,12 +624,12 @@ int main(int argc, char** argv)
                               Q_ARG(QWidget*, brakingKeys),
                               Q_ARG(QWidget*, static_cast<QWidget*>(nullptr)));
     check(!recordBraking->isChecked(), "losing focus cancels the key capture");
-    check(brakingKeys->text() == afterRecord,
+    check(brakingKeys->keyText() == afterRecord,
           "losing focus leaves the key list unchanged");
 
     recordBraking->click();
     pressKey(brakingKeys, Qt::Key_F13, 183);
-    check(brakingKeys->text().count(QStringLiteral("183")) == 1,
+    check(brakingKeys->keyText().count(QStringLiteral("183")) == 1,
           "a key that is already bound is not appended twice");
 
     check(page.save(), "the recorded keys are saved");
@@ -647,7 +641,7 @@ int main(int argc, char** argv)
           "the recorded key is saved as an integer array");
 
     removeBraking->click();
-    check(!brakingKeys->text().endsWith(QStringLiteral("183")),
+    check(!brakingKeys->keyText().endsWith(QStringLiteral("183")),
           "Remove takes the last key out of the list");
     check(page.save(), "removing a key is saved");
     QFile removedFile(path);
@@ -657,7 +651,7 @@ int main(int argc, char** argv)
     check(removedText.contains(QStringLiteral("keyboard_braking_keys = [42, 54]")),
           "removing a key is saved as a shorter integer array");
 
-    check(page.findChild<QLineEdit*>(
+    check(page.findChild<KeyBindingEdit*>(
               QStringLiteral("editor_profile0_keyboard_passthrough_keys"))
               == nullptr,
           "the profile duplicates stay hidden after editing the top-level field");
@@ -669,12 +663,12 @@ int main(int argc, char** argv)
     check(profileText.contains(QStringLiteral("keyboard_passthrough_keys = []")),
           "the hidden profile override is written back unchanged");
 
-    brakingKeys->setText(QString());
+    brakingKeys->setKeyText(QString());
     QTest::keyClick(brakingKeys, Qt::Key_Return);
-    check(brakingKeys->text().isEmpty(), "an empty key list can be committed");
+    check(brakingKeys->keyText().isEmpty(), "an empty key list can be committed");
     recordBraking->click();
     pressKey(brakingKeys, Qt::Key_F15, 185);
-    check(brakingKeys->text() == QStringLiteral("185"),
+    check(brakingKeys->keyText() == QStringLiteral("185"),
           "a recorded key fills an empty key list");
     check(page.save(), "a key recorded into an empty list is saved");
     QFile emptyFile(path);
@@ -684,10 +678,121 @@ int main(int argc, char** argv)
     check(emptyText.contains(QStringLiteral("keyboard_braking_keys = [185]")),
           "an empty list with one recorded key is saved as a one element array");
 
-    brakingKeys->setText(QString());
+    brakingKeys->setKeyText(QString());
     QTest::keyClick(brakingKeys, Qt::Key_Return);
     removeBraking->click();
-    check(brakingKeys->text().isEmpty(), "removing from an empty list changes nothing");
+    check(brakingKeys->keyText().isEmpty(), "removing from an empty list changes nothing");
+
+    const int narrowPageWidth = page.width();
+    QTest::qWait(80);
+    auto* brakingRow = page.findChild<QWidget*>(QStringLiteral("field_keyboard_braking_keys"));
+    const int emptyRowHeight = brakingRow ? brakingRow->height() : 0;
+    const int narrowEditorWidth = brakingKeys->width();
+
+    brakingKeys->setKeyText(QStringLiteral("42, 54, 183, 185, 186"));
+    QTest::keyClick(brakingKeys, Qt::Key_Return);
+    QTest::qWait(120);
+
+    const auto lineCount = [](QPlainTextEdit* edit) {
+      const QTextBlock block = edit->document()->firstBlock();
+      return block.layout() ? block.layout()->lineCount() : 0;
+    };
+    const int narrowLines = lineCount(brakingKeys);
+    check(narrowLines >= 2, "five keys wrap onto more than one line at 594x446");
+    check(brakingKeys->horizontalScrollBar()->maximum() == 0,
+          "the wrapped key list has no horizontal scroll range");
+    check(brakingKeys->verticalScrollBar()->maximum() == 0,
+          "the wrapped key list is not clipped vertically");
+    check(brakingKeys->height() >= 2 * brakingKeys->fontMetrics().lineSpacing(),
+          "the editor grows with the wrapped lines");
+    check(brakingRow && brakingRow->height() > emptyRowHeight,
+          "the keyboard row grows with the wrapped editor");
+
+    page.resize(1000, 760);
+    QTest::qWait(160);
+    const int wideLines = lineCount(brakingKeys);
+    check(wideLines >= 1 && wideLines <= narrowLines,
+          "a wider window needs no more key lines");
+    check(brakingKeys->width() > narrowEditorWidth && page.width() > narrowPageWidth,
+          "the key editor uses the extra window width");
+    check(brakingKeys->verticalScrollBar()->maximum() == 0,
+          "five keys stay fully visible at 1000x760");
+
+    page.resize(594, 446);
+    QTest::qWait(160);
+    check(brakingKeys->verticalScrollBar()->maximum() == 0,
+          "the five key list is still fully visible after shrinking");
+
+    check(!recordBraking->isEnabled(), "Record is disabled once five keys are bound");
+    check(recordBraking->toolTip().contains(QStringLiteral("5")),
+          "the Record tooltip names the five key limit");
+
+    const auto brakingValue = [&page]() {
+      const QList<Field> fields = page.document().fields();
+      for (const Field& field : fields)
+      {
+        if (field.profile < 0 && field.meta.key == QStringLiteral("keyboard_braking_keys"))
+          return field.value.toList();
+      }
+      return QVariantList();
+    };
+    check(brakingValue().size() == 5, "the five bound keys reach the document");
+
+    brakingKeys->setKeyText(QStringLiteral("42, 54, 183, 185, 186, 188"));
+    QTest::keyClick(brakingKeys, Qt::Key_Return);
+    check(brakingValue().size() == 5, "a sixth typed key is rejected");
+    check(page.statusMessage().contains(QStringLiteral("5")),
+          "the rejection message names the five key limit");
+    check(brakingKeys->property("invalid").toBool(),
+          "a rejected six key list is marked invalid");
+
+    brakingKeys->setKeyText(QStringLiteral("42, 54"));
+    QTest::keyClick(brakingKeys, Qt::Key_Return);
+    check(brakingValue().size() == 2 && !brakingKeys->property("invalid").toBool(),
+          "a valid list clears the rejection state");
+    check(recordBraking->isEnabled(), "Record becomes available below the limit");
+  }
+
+  {
+    QString sixText = resourceText();
+    check(sixText.contains(QStringLiteral("keyboard_braking_keys = [42, 54]")),
+          "the bundled configuration has the default braking keys");
+    sixText.replace(QStringLiteral("keyboard_braking_keys = [42, 54]"),
+                    QStringLiteral("keyboard_braking_keys = [42, 54, 183, 185, 186, 188]"));
+    QFile sixWrite(path);
+    check(sixWrite.open(QIODevice::WriteOnly | QIODevice::Text), "the six key file is writable");
+    sixWrite.write(sixText.toUtf8());
+    sixWrite.close();
+
+    ConfigPage six;
+    check(six.load(), "a configuration with six bound keys loads");
+    six.resize(594, 446);
+    six.show();
+    QTest::qWait(160);
+    auto* sixEdit = six.findChild<KeyBindingEdit*>(QStringLiteral("editor_keyboard_braking_keys"));
+    auto* sixHeader = six.findChild<QPushButton*>(QStringLiteral("sectionHeader_braking"));
+    if (sixHeader && !sixHeader->isChecked())
+      sixHeader->click();
+    QTest::qWait(160);
+    auto* sixRecord = six.findChild<QToolButton*>(QStringLiteral("record_keyboard_braking_keys"));
+    check(sixEdit && sixEdit->keyText().split(QStringLiteral(", ")).size() == 6,
+          "all six loaded keys are displayed");
+    if (sixEdit)
+    {
+      check(sixEdit->verticalScrollBar()->maximum() == 0,
+            "six loaded keys are not clipped");
+      check(sixEdit->height() >= 2 * sixEdit->fontMetrics().lineSpacing(),
+            "the six key editor grows with its wrapped lines");
+    }
+    check(sixRecord && !sixRecord->isEnabled(),
+          "Record is disabled for six loaded keys");
+    check(six.save(), "a configuration above the limit keeps saving");
+    QFile sixSaved(path);
+    check(sixSaved.open(QIODevice::ReadOnly | QIODevice::Text), "the six key save is readable");
+    const QString sixSavedText = QString::fromUtf8(sixSaved.readAll());
+    check(sixSavedText.contains(QStringLiteral("keyboard_braking_keys = [42, 54, 183, 185, 186, 188]")),
+          "the six loaded keys are saved unchanged");
+    six.hide();
   }
 
   ConfigPage invalid;

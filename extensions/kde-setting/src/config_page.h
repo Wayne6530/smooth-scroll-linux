@@ -12,7 +12,6 @@
 
 class QComboBox;
 class QLabel;
-class QLineEdit;
 class QPushButton;
 class QScrollArea;
 class QSlider;
@@ -24,6 +23,7 @@ class QVBoxLayout;
 namespace SmoothScrollSettings
 {
 
+class KeyBindingEdit;
 class LiveScrollPane;
 class ScrollReportWidget;
 
@@ -122,7 +122,7 @@ private:
   bool m_savedSmoothValuesValid = false;
   bool m_instantActive = false;
   int m_recordingField = -1;
-  QLineEdit* m_recordingEditor = nullptr;
+  KeyBindingEdit* m_recordingEditor = nullptr;
   QToolButton* m_recordingButton = nullptr;
   QString m_recordingPlaceholder;
   QString m_status;

@@ -592,6 +592,9 @@ msgstr "已取消按键录制。"
 msgid "That key cannot be bound. Press another key, or press Esc to cancel."
 msgstr "无法绑定该按键。请按其他按键，或按 Esc 取消。"
 
+msgid "At most %1 keys can be bound. Remove one to add another."
+msgstr "最多只能绑定 %1 个按键，请先移除一个再添加。"
+
 msgid "Added %1."
 msgstr "已添加 %1。"
 

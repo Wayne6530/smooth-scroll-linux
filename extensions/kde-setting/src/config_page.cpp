@@ -5,6 +5,7 @@
 
 #include "config_writer.h"
 #include "instant_scroll.h"
+#include "key_binding_edit.h"
 #include "key_code.h"
 #include "live_scroll.h"
 #include "scroll_report.h"
@@ -125,128 +126,11 @@ bool isKeyboardKeyField(const QString& key)
          || key == QStringLiteral("keyboard_passthrough_keys");
 }
 
-struct KeyboardKeyLabel
+QString keyLimitMessage()
 {
-  int code;
-  const char* label;
-};
-
-// Keep this in sync with the key code reference in config/smooth-scroll.toml.
-// The label doubles as the translation msgid so the name and its code are
-// always translated as one unit, exactly like pointerButtonLabels().
-const KeyboardKeyLabel keyboardKeyLabels[] = {
-    {1, "Esc (1)"},
-    {14, "Backspace (14)"},
-    {15, "Tab (15)"},
-    {28, "Enter (28)"},
-    {29, "Left Ctrl (29)"},
-    {42, "Left Shift (42)"},
-    {54, "Right Shift (54)"},
-    {56, "Left Alt (56)"},
-    {57, "Space (57)"},
-    {58, "Caps Lock (58)"},
-    {59, "F1 (59)"},
-    {60, "F2 (60)"},
-    {61, "F3 (61)"},
-    {62, "F4 (62)"},
-    {63, "F5 (63)"},
-    {64, "F6 (64)"},
-    {65, "F7 (65)"},
-    {66, "F8 (66)"},
-    {67, "F9 (67)"},
-    {68, "F10 (68)"},
-    {69, "Num Lock (69)"},
-    {70, "Scroll Lock (70)"},
-    {87, "F11 (87)"},
-    {88, "F12 (88)"},
-    {97, "Right Ctrl (97)"},
-    {100, "Right Alt (100)"},
-    {102, "Home (102)"},
-    {103, "Up (103)"},
-    {104, "Page Up (104)"},
-    {105, "Left Arrow (105)"},
-    {106, "Right Arrow (106)"},
-    {107, "End (107)"},
-    {108, "Down (108)"},
-    {109, "Page Down (109)"},
-    {110, "Insert (110)"},
-    {111, "Delete (111)"},
-    {113, "Mute (113)"},
-    {114, "Volume Down (114)"},
-    {115, "Volume Up (115)"},
-    {125, "Left Meta (125)"},
-    {126, "Right Meta (126)"},
-};
-
-QString keyboardKeyLabel(int code)
-{
-  for (const KeyboardKeyLabel& entry : keyboardKeyLabels)
-  {
-    if (entry.code == code)
-      return i18nd("smooth-scroll-settings", entry.label);
-  }
-  return QString::number(code);
-}
-
-QString displayKeyArray(const QVariantList& values)
-{
-  QStringList parts;
-  for (const QVariant& value : values)
-    parts.push_back(keyboardKeyLabel(value.toInt()));
-  return parts.join(QStringLiteral(", "));
-}
-
-void setKeyEditorText(QLineEdit* line, const QVariantList& values)
-{
-  if (!line)
-    return;
-  const QSignalBlocker blocker(line);
-  line->setText(displayKeyArray(values));
-  line->setProperty("invalid", false);
-  line->setStyleSheet(QString());
-}
-
-// Accepts both the plain integer form ("42, 54") and the labelled form
-// ("Left Shift (42), Right Shift (54)"), including a mix of the two. Key names
-// are not validated: the label of a code may differ between translations, so
-// only the bracketed code is significant.
-bool parseKeyArray(const QString& text, QVariantList* values)
-{
-  values->clear();
-  const QString trimmed = text.trimmed();
-  if (trimmed.isEmpty())
-    return true;
-
-  const QStringList segments = trimmed.split(QRegularExpression(QStringLiteral("[,，]")),
-                                             Qt::SkipEmptyParts);
-  const QRegularExpression labelled(QStringLiteral("^(.+?)[(（]\\s*(-?[0-9]+)\\s*[)）]$"));
-  for (const QString& segment : segments)
-  {
-    const QString part = segment.trimmed();
-    if (part.isEmpty())
-      continue;
-    const QRegularExpressionMatch match = labelled.match(part);
-    if (match.hasMatch())
-    {
-      bool ok = false;
-      const int code = match.captured(2).toInt(&ok);
-      if (!ok)
-        return false;
-      values->push_back(code);
-      continue;
-    }
-    const QStringList numbers = part.split(QRegularExpression(QStringLiteral("\\s+")),
-                                            Qt::SkipEmptyParts);
-    for (const QString& numberText : numbers)
-    {
-      bool ok = false;
-      const int code = numberText.toInt(&ok);
-      if (!ok)
-        return false;
-      values->push_back(code);
-    }
-  }
-  return true;
+  return i18nd("smooth-scroll-settings",
+               "At most %1 keys can be bound. Remove one to add another.",
+               QString::number(MaxKeyboardKeys));
 }
 
 QStringList enumLabels(const FieldMeta& meta)
@@ -876,9 +760,12 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
   QToolButton* removeButton = nullptr;
   if (isKeyboardKeyField(meta.key))
   {
-    // The line edit stays the field editor; the button only appends the key
-    // that is pressed next, so typed input and recording share one value.
+    // The key editor stays the field editor; the button only appends the key
+    // that is pressed next, so typed input and recording share one value. The
+    // control expands so the wrapped key list gets the width the label column
+    // leaves, instead of being capped at its size hint and clipped.
     control = new QWidget(row);
+    control->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     auto* controlLayout = new QHBoxLayout(control);
     controlLayout->setContentsMargins(0, 0, 0, 0);
     controlLayout->setSpacing(4);
@@ -941,6 +828,12 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
   if (slider)
   {
     layout->addWidget(control, 3);
+  }
+  else if (isKeyboardKeyField(meta.key))
+  {
+    // Give the key list all the remaining width; it wraps inside the editor and
+    // grows the row height, so no key label is cut off at narrow window sizes.
+    layout->addWidget(control, 1);
   }
   else
     layout->addWidget(control, 0, Qt::AlignLeft | Qt::AlignVCenter);
@@ -1166,6 +1059,54 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
     return editor;
   }
 
+  if (isKeyboardKeyField(meta.key))
+  {
+    auto* editor = new KeyBindingEdit(this);
+    editor->setProperty("fieldIndex", fieldIndex);
+    editor->setProperty("fieldType", meta.type);
+    editor->setPlaceholderText(displayKeyArray(QVariantList{42, 54}));
+    const auto commitText = [this, fieldIndex, editor]() {
+      if (m_loading)
+        return;
+      QVariant value;
+      if (!editorValue(fieldIndex, &value))
+      {
+        editor->setProperty("invalid", true);
+        editor->setStyleSheet(QStringLiteral("border: 1px solid #da4453;"));
+        QVariantList parsed;
+        const Field& field = m_document.fields().at(fieldIndex);
+        if (parseKeyArray(editor->keyText(), &parsed)
+            && !keyboardKeyCountAllowed(field.value.toList().size(), parsed.size()))
+        {
+          setStatus(keyLimitMessage(), true);
+        }
+        return;
+      }
+      editor->setProperty("invalid", false);
+      editor->setStyleSheet(QString());
+      if (m_document.setValue(fieldIndex, value))
+      {
+        updateDependencies();
+        updateReport();
+        setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
+        emit dirtyChanged(true);
+      }
+    };
+    connect(editor, &KeyBindingEdit::textChanged, this, commitText);
+    // Rewrite the text with canonical key labels only when editing ends, so the
+    // cursor never jumps while the user is typing.
+    connect(editor, &KeyBindingEdit::editingFinished, this, [this, commitText, fieldIndex, editor] {
+      commitText();
+      QVariant value;
+      if (!editorValue(fieldIndex, &value))
+        return;
+      const QString canonical = displayKeyArray(value.toList());
+      if (canonical != editor->keyText())
+        editor->setKeyText(canonical);
+    });
+    return editor;
+  }
+
   auto* editor = new QLineEdit(this);
   editor->setProperty("fieldIndex", fieldIndex);
   editor->setProperty("fieldType", meta.type);
@@ -1177,9 +1118,7 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
   }
   else if (meta.type == QStringLiteral("int-array"))
   {
-    editor->setPlaceholderText(isKeyboardKeyField(meta.key)
-                                   ? displayKeyArray(QVariantList{42, 54})
-                                   : QStringLiteral("0, 1, 2"));
+    editor->setPlaceholderText(QStringLiteral("0, 1, 2"));
   }
   connect(editor, &QLineEdit::textChanged, this, [this, fieldIndex, editor] {
     if (m_loading)
@@ -1201,23 +1140,6 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
       emit dirtyChanged(true);
     }
   });
-  if (isKeyboardKeyField(meta.key))
-  {
-    // Rewrite the text with canonical key labels only when editing ends, so the
-    // cursor never jumps while the user is typing.
-    connect(editor, &QLineEdit::editingFinished, this, [this, fieldIndex, editor] {
-      if (m_loading)
-        return;
-      QVariant value;
-      if (!editorValue(fieldIndex, &value))
-        return;
-      const QString canonical = displayKeyArray(value.toList());
-      if (canonical == editor->text())
-        return;
-      QSignalBlocker blocker(editor);
-      editor->setText(canonical);
-    });
-  }
   return editor;
 }
 
@@ -1237,8 +1159,14 @@ void ConfigPage::startKeyRecording(int fieldIndex)
   }
   if (!entry || !entry->recordButton || !isKeyboardKeyField(entry->key))
     return;
-  auto* line = qobject_cast<QLineEdit*>(entry->editor);
-  if (!line)
+  const int bound = m_document.fields().at(fieldIndex).value.toList().size();
+  if (bound >= MaxKeyboardKeys)
+  {
+    setStatus(keyLimitMessage(), true);
+    return;
+  }
+  auto* keyEditor = qobject_cast<KeyBindingEdit*>(entry->editor);
+  if (!keyEditor)
     return;
   if (m_recordingField == fieldIndex)
     return;
@@ -1246,21 +1174,21 @@ void ConfigPage::startKeyRecording(int fieldIndex)
   cancelKeyRecording();
 
   m_recordingField = fieldIndex;
-  m_recordingEditor = line;
+  m_recordingEditor = keyEditor;
   m_recordingButton = entry->recordButton;
-  m_recordingPlaceholder = line->placeholderText();
+  m_recordingPlaceholder = keyEditor->placeholderText();
 
-  line->installEventFilter(this);
-  line->setPlaceholderText(i18nd("smooth-scroll-settings",
-                                 "Press the key to bind... (Esc cancels)"));
+  keyEditor->installEventFilter(this);
+  keyEditor->setPlaceholderText(i18nd("smooth-scroll-settings",
+                                      "Press the key to bind... (Esc cancels)"));
   {
     const QSignalBlocker blocker(m_recordingButton);
     m_recordingButton->setChecked(true);
   }
-  line->setFocus(Qt::OtherFocusReason);
+  keyEditor->setFocus(Qt::OtherFocusReason);
   // The grab only covers this application; desktop shortcuts such as Meta or
   // Ctrl combinations are still handled by the window manager.
-  line->grabKeyboard();
+  keyEditor->grabKeyboard();
   connect(qApp, &QApplication::focusChanged, this, &ConfigPage::handleFocusChanged,
           Qt::UniqueConnection);
   setStatus(i18nd("smooth-scroll-settings",
@@ -1320,13 +1248,21 @@ void ConfigPage::commitKeyRecording(int code)
     return;
   }
 
+  if (values.size() >= MaxKeyboardKeys)
+  {
+    stopKeyRecording();
+    setStatus(keyLimitMessage(), true);
+    return;
+  }
+
   values.push_back(code);
   if (!m_document.setValue(fieldIndex, values))
   {
     stopKeyRecording();
     return;
   }
-  setKeyEditorText(m_recordingEditor, values);
+  if (m_recordingEditor)
+    m_recordingEditor->setKeyValues(values);
   updateDependencies();
   updateReport();
   setStatus(i18nd("smooth-scroll-settings", "Added %1.", label), false);
@@ -1358,7 +1294,8 @@ void ConfigPage::removeLastKey(int fieldIndex)
   {
     if (entry.fieldIndex == fieldIndex)
     {
-      setKeyEditorText(qobject_cast<QLineEdit*>(entry.editor), values);
+      if (auto* keyEditor = qobject_cast<KeyBindingEdit*>(entry.editor))
+        keyEditor->setKeyValues(values);
       break;
     }
   }
@@ -1477,6 +1414,20 @@ bool ConfigPage::editorValue(int fieldIndex, QVariant* value) const
     return true;
   }
 
+  if (isKeyboardKeyField(meta.key))
+  {
+    auto* keyEditor = qobject_cast<KeyBindingEdit*>(editor);
+    if (!keyEditor)
+      return false;
+    QVariantList values;
+    if (!parseKeyArray(keyEditor->keyText(), &values))
+      return false;
+    if (!keyboardKeyCountAllowed(field.value.toList().size(), values.size()))
+      return false;
+    *value = values;
+    return true;
+  }
+
   auto* line = static_cast<QLineEdit*>(editor);
   const QString text = line->text().trimmed();
   if (meta.type == QStringLiteral("string"))
@@ -1487,13 +1438,6 @@ bool ConfigPage::editorValue(int fieldIndex, QVariant* value) const
   if (meta.type == QStringLiteral("int-array"))
   {
     QVariantList values;
-    if (isKeyboardKeyField(meta.key))
-    {
-      if (!parseKeyArray(text, &values))
-        return false;
-      *value = values;
-      return true;
-    }
     if (!text.isEmpty())
     {
       const QStringList parts = text.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
@@ -1583,13 +1527,21 @@ void ConfigPage::applyDocumentToEditors()
       if (index >= 0)
         combo->setCurrentIndex(index);
     }
+    else if (isKeyboardKeyField(field.meta.key))
+    {
+      auto* keyEditor = qobject_cast<KeyBindingEdit*>(editor);
+      QSignalBlocker blocker(editor);
+      if (keyEditor)
+        keyEditor->setKeyValues(value.toList());
+      editor->setProperty("invalid", false);
+      editor->setStyleSheet(QString());
+    }
     else
     {
       auto* line = static_cast<QLineEdit*>(editor);
       QSignalBlocker blocker(editor);
       if (type == QStringLiteral("int-array"))
-        line->setText(isKeyboardKeyField(field.meta.key) ? displayKeyArray(value.toList())
-                                                         : displayArray(value.toList()));
+        line->setText(displayArray(value.toList()));
       else if (type == QStringLiteral("hid-device-list"))
         line->setText(displayDevices(value.toList()));
       else
@@ -1675,6 +1627,15 @@ void ConfigPage::updateDependencies()
     control->setEnabled(!disabled);
     control->setToolTip(tip);
     entry.editor->setToolTip(tip);
+    if (entry.recordButton)
+    {
+      const bool full = field.value.toList().size() >= MaxKeyboardKeys;
+      entry.recordButton->setEnabled(!full);
+      entry.recordButton->setToolTip(
+          full ? keyLimitMessage()
+               : i18nd("smooth-scroll-settings",
+                       "Click, then press the key to add it to the list. Esc cancels."));
+    }
     if (entry.row)
       entry.row->setVisible(!instantHidden);
   }
