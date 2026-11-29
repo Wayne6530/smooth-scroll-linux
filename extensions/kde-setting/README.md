@@ -105,6 +105,8 @@ Settings.
 
 ## Configuration tab
 
+![The Configuration tab: the accordion of daemon settings on the left and the Scroll report with speed and displacement charts on the right](docs/images/config-tab-en.png)
+
 The tab mirrors the groups in the daemon configuration: Device, Scrolling,
 Braking, Drag View, Auto Scroll, and Advanced, followed by one section for each
 `[[profiles]]` entry. They are arranged as a single scrollable accordion.
@@ -146,6 +148,8 @@ If PolicyKit authorization is denied or cancelled, the error is shown and the
 form keeps its changes so you can retry.
 
 ## Service tab
+
+![The Service tab: unit state, start, stop, and restart controls, the start-at-boot option, and the Service log](docs/images/service-tab-en.png)
 
 The service tab displays one of these states:
 
