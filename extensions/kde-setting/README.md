@@ -110,8 +110,9 @@ Braking, Drag View, Auto Scroll, and Advanced, followed by one section for each
 `[[profiles]]` entry. They are arranged as a single scrollable accordion.
 Only **Scrolling** is expanded initially; click a header, or focus it and press
 Space or Enter, to expand or collapse it. Profiles are editor-only here: the
-daemon does not switch the active runtime profile. Fields whose metadata has
-`@depends-on` or `@disabled-when` are disabled until their dependency is
+daemon does not switch the active runtime profile. Keys that a profile repeats
+from the top level are shown once, in their normal group. Fields whose metadata
+has `@depends-on` or `@disabled-when` are disabled until their dependency is
 satisfied. Bounded numeric fields pair a slider with a spin box; `@unit`
 values appear next to the control, and each field's description is available
 from the adjacent `?` button.

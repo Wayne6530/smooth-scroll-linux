@@ -565,9 +565,23 @@ void ConfigPage::rebuildSections()
   for (int profile = 0; profile < profiles.size(); ++profile)
   {
     const Profile& entry = profiles.at(profile);
+    // A profile entry overrides keys that already have a top-level row. Showing
+    // both makes one setting appear twice, so keep the top-level row and skip
+    // the duplicate here; the profile name and keys with no top-level row stay
+    // editable.
+    QVector<int> indices;
+    indices.reserve(entry.fieldIndices.size());
+    for (int index : entry.fieldIndices)
+    {
+      const Field& field = fields.at(index);
+      if (field.meta.key != QStringLiteral("name")
+          && m_topLevelByKey.contains(field.meta.key))
+        continue;
+      indices.push_back(index);
+    }
     const QString title = i18nd("smooth-scroll-settings", "Profile: %1", entry.name);
     const QString id = QStringLiteral("profile%1").arg(profile);
-    m_sectionsLayout->addWidget(createSection(title, id, entry.fieldIndices, profile, false));
+    m_sectionsLayout->addWidget(createSection(title, id, indices, profile, false));
   }
   m_sectionsLayout->addStretch(1);
 }

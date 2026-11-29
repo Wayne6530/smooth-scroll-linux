@@ -195,6 +195,8 @@ int main(int argc, char** argv)
   }
   check(page.findChild<QCheckBox*>(QStringLiteral("editor_wheel_passthrough")) != nullptr,
         "the wheel passthrough checkbox exists");
+  check(page.findChild<QCheckBox*>(QStringLiteral("editor_profile0_wheel_passthrough")) == nullptr,
+        "the profile does not repeat the wheel passthrough checkbox");
   auto* wheel = page.findChild<QCheckBox*>(QStringLiteral("editor_wheel_passthrough"));
   auto* smooth = page.findChild<QComboBox*>(QStringLiteral("editor_smooth_mode"));
   check(wheel && smooth, "dependent widgets exist");
@@ -256,7 +258,9 @@ int main(int argc, char** argv)
     if (widget->objectName().startsWith(QStringLiteral("field_")))
       ++fieldCount;
   }
-  check(fieldCount == 50, "all fifty annotated fields survive the accordion migration");
+  // 43 top-level fields plus the profile name; the six profile keys that repeat
+  // a top-level setting are not rendered a second time.
+  check(fieldCount == 44, "every configured field is rendered exactly once");
 
   // Every field row has to share one left edge: the control column starts right
   // after the fixed-width label column. Slider rows used to be capped at 440 px
@@ -298,7 +302,7 @@ int main(int argc, char** argv)
         ++failures;
       }
     }
-    check(rows == 50, "every field row is measured against the shared left edge");
+    check(rows == 44, "every field row is measured against the shared left edge");
   };
 
   QList<QPushButton*> expandedHeaders;
@@ -545,21 +549,12 @@ int main(int argc, char** argv)
     check(everyCodeNamed, "every documented key code gets a key name");
     passthroughKeys->setText(QStringLiteral("29, 97, 125, 126"));
 
-    auto* profilePassthrough =
-        page.findChild<QLineEdit*>(QStringLiteral("editor_profile0_keyboard_passthrough_keys"));
-    check(profilePassthrough != nullptr, "the profile keyboard binding editor exists");
-    if (profilePassthrough)
-    {
-      profilePassthrough->setText(QStringLiteral("Left Shift (42), 54"));
-      QTest::keyClick(profilePassthrough, Qt::Key_Return);
-      check(profilePassthrough->text() != QStringLiteral("Left Shift (42), 54"),
-            "a profile key list is rewritten in the canonical format");
-      check(profilePassthrough->text().contains(QStringLiteral("(42)"))
-                && profilePassthrough->text().contains(QStringLiteral("(54)")),
-            "the profile key list keeps every key code");
-      check(profilePassthrough->text().contains(QStringLiteral("Shift")),
-            "the profile key list shows key names");
-    }
+    check(page.findChild<QLineEdit*>(
+              QStringLiteral("editor_profile0_keyboard_passthrough_keys"))
+              == nullptr,
+          "the profile does not repeat the keyboard passthrough editor");
+    check(page.findChild<QLineEdit*>(QStringLiteral("editor_profile0_name")) != nullptr,
+          "the profile name stays editable");
 
     check(page.save(), "the keyboard binding fields save");
     QFile keyFile(path);
@@ -569,8 +564,14 @@ int main(int argc, char** argv)
           "keyboard braking keys are saved as an integer array");
     check(keySaved.contains(QStringLiteral("keyboard_passthrough_keys = [29, 97, 125, 126]")),
           "keyboard passthrough keys are saved as an integer array");
-    check(keySaved.contains(QStringLiteral("keyboard_passthrough_keys = [42, 54]")),
-          "profile keyboard keys are saved as an integer array");
+    check(keySaved.contains(QStringLiteral("keyboard_passthrough_keys = []")),
+          "the hidden profile override keeps its original empty list");
+    check(keySaved.contains(QStringLiteral("[[profiles]]")),
+          "the profile block survives a save from the deduplicated page");
+    check(keySaved.contains(QStringLiteral("wheel_passthrough = false")),
+          "the top-level wheel passthrough is saved from its own row");
+    check(keySaved.contains(QStringLiteral("wheel_passthrough = true")),
+          "the hidden profile override keeps its original value");
   }
 
   auto* brakingHeader = page.findChild<QPushButton*>(QStringLiteral("sectionHeader_braking"));
@@ -580,16 +581,18 @@ int main(int argc, char** argv)
       page.findChild<QToolButton*>(QStringLiteral("record_keyboard_passthrough_keys"));
   auto* recordProfile =
       page.findChild<QToolButton*>(QStringLiteral("record_profile0_keyboard_passthrough_keys"));
-  check(recordBraking && recordPassthrough && recordProfile,
-        "each keyboard binding field has a record button");
+  check(recordBraking && recordPassthrough,
+        "each top-level keyboard binding field has a record button");
+  check(recordProfile == nullptr, "the duplicated profile field has no record button");
   auto* removeBraking =
       page.findChild<QToolButton*>(QStringLiteral("remove_keyboard_braking_keys"));
   auto* removePassthrough =
       page.findChild<QToolButton*>(QStringLiteral("remove_keyboard_passthrough_keys"));
   auto* removeProfile =
       page.findChild<QToolButton*>(QStringLiteral("remove_profile0_keyboard_passthrough_keys"));
-  check(removeBraking && removePassthrough && removeProfile,
-        "each keyboard binding field has a remove button");
+  check(removeBraking && removePassthrough,
+        "each top-level keyboard binding field has a remove button");
+  check(removeProfile == nullptr, "the duplicated profile field has no remove button");
   if (recordBraking && brakingKeys)
   {
     if (brakingHeader && !brakingHeader->isChecked())
@@ -654,26 +657,17 @@ int main(int argc, char** argv)
     check(removedText.contains(QStringLiteral("keyboard_braking_keys = [42, 54]")),
           "removing a key is saved as a shorter integer array");
 
-    auto* profileRecordEditor =
-        page.findChild<QLineEdit*>(QStringLiteral("editor_profile0_keyboard_passthrough_keys"));
-    auto* profileHeader = page.findChild<QPushButton*>(QStringLiteral("sectionHeader_profile0"));
-    if (recordProfile && profileRecordEditor)
-    {
-      if (profileHeader && !profileHeader->isChecked())
-        profileHeader->click();
-      recordProfile->click();
-      pressKey(profileRecordEditor, Qt::Key_F14, 184);
-      check(profileRecordEditor->text().endsWith(QStringLiteral("184")),
-            "a profile keyboard field can record a key");
-      check(page.save(), "the recorded profile key is saved");
-      QFile profileFile(path);
-      check(profileFile.open(QIODevice::ReadOnly | QIODevice::Text),
-            "the saved profile key file is readable");
-      const QString profileText = QString::fromUtf8(profileFile.readAll());
-      check(profileText.contains(
-                QStringLiteral("keyboard_passthrough_keys = [42, 54, 184]")),
-            "the recorded profile key is saved as an integer array");
-    }
+    check(page.findChild<QLineEdit*>(
+              QStringLiteral("editor_profile0_keyboard_passthrough_keys"))
+              == nullptr,
+          "the profile duplicates stay hidden after editing the top-level field");
+    check(page.save(), "saving keeps the hidden profile override untouched");
+    QFile profileFile(path);
+    check(profileFile.open(QIODevice::ReadOnly | QIODevice::Text),
+          "the saved profile file is readable");
+    const QString profileText = QString::fromUtf8(profileFile.readAll());
+    check(profileText.contains(QStringLiteral("keyboard_passthrough_keys = []")),
+          "the hidden profile override is written back unchanged");
 
     brakingKeys->setText(QString());
     QTest::keyClick(brakingKeys, Qt::Key_Return);
