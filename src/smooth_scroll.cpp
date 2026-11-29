@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <csignal>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -34,10 +35,10 @@ constexpr std::string_view kHelpStr =
 Usage: smooth-scroll [options]
 
 Options:
-  -c, --config <file>  Specify config file path (default "./smooth-scroll.toml")
-  -h, --help           Show help message
-  -v, --version        Show version information
-  -d, --debug          Enable debug mode (verbose logging for parameter tuning)
+  -c, --config <file>      Specify config file path (default "./smooth-scroll.toml")
+  -h, --help               Show help message
+  -v, --version            Show version information
+      --log-level <level>  Minimum log level: debug, info (default), warn, error, critical, off
 )"sv;
 
 constexpr std::string_view kDefaultConfigPath = "./smooth-scroll.toml"sv;
@@ -96,9 +97,16 @@ int main(int argc, char* argv[])
       show_version = true;
       break;
     }
-    if (argument == "-d" || argument == "--debug")
+    if (argument == "--log-level")
     {
-      spdlog::set_level(spdlog::level::debug);
+      const std::string level = index + 1 < argc ? argv[++index] : "";
+      const auto parsed = spdlog::level::from_str(level);
+      if (level.empty() || (parsed == spdlog::level::off && level != "off") || parsed == spdlog::level::trace)
+      {
+        fmt::print(stderr, "--log-level expects debug, info, warn, error, critical, or off\n");
+        return 1;
+      }
+      spdlog::set_level(parsed);
       continue;
     }
     if (argument == "-c" || argument == "--config")
