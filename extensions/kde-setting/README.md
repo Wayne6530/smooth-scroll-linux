@@ -23,17 +23,58 @@ selection follows the normal Plasma/KDE locale settings.
 
 - KDE Plasma 6 / Qt 6.5 or newer
 - KF6 CoreAddons, I18n, KCMUtils, and WidgetsAddons development files
-- CMake 3.20 or newer, a C++17 compiler, and `msgfmt` from gettext
-- systemd and PolicyKit (`pkexec`)
+- CMake 3.20 or newer, Extra CMake Modules (ECM), a C++17 compiler,
+  `msgfmt` from gettext, and `git`
+- systemd, PolicyKit (`pkexec`), and `sudo`
 - Network access on the first build, because CMake fetches toml++
 
 On Debian/Ubuntu the development packages are typically:
 
 ```bash
-sudo apt install build-essential cmake gettext \
+sudo apt install build-essential cmake extra-cmake-modules gettext git \
   qt6-base-dev libkf6coreaddons-dev libkf6i18n-dev \
   libkf6kcmutils-dev libkf6widgetsaddons-dev pkexec
 ```
+
+## Quick install
+
+On Debian/Ubuntu, Fedora, Arch, or openSUSE, run the installer from
+the repository root in a KDE Plasma 6 session:
+
+```bash
+./extensions/kde-setting/install.sh
+```
+
+Run it as your normal desktop user, not as root. The script refuses to
+install as root, verifies that the current session is KDE Plasma 6,
+detects the distribution and package manager, installs only the missing
+dependencies, then configures `build/kde-setting-install`, builds
+the module, and installs it into `/usr` with `sudo cmake --install`.
+
+The script supports apt (Debian/Ubuntu), dnf (Fedora/RHEL), pacman
+(Arch), and zypper (openSUSE). On unsupported distributions it exits
+with the dependency list to install manually. It does not add
+third-party repositories, upgrade the distribution, or install, start,
+or restart the `smooth-scroll` daemon. It uses `sudo` only for package
+installation and the final install step.
+
+To check the environment and see the commands without changing the
+system:
+
+```bash
+./extensions/kde-setting/install.sh --dry-run
+```
+
+`--dry-run` performs the desktop, distribution, and dependency checks,
+prints the package and build commands it would run, and exits without
+calling `sudo` or changing the system. Use `--help` for the full usage
+text. If the current desktop is not KDE Plasma 6 (including Plasma 5),
+the script reports what it detected on stderr and exits with a non-zero
+status.
+
+After installation, open
+**System Settings → Mouse & Touchpad → Smooth Scroll**, or run
+`kcmshell6 kcm_smooth_scroll`.
 
 ## Build and install
 
