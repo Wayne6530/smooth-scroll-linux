@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstring>
@@ -23,6 +24,36 @@
 
 namespace smooth_scroll
 {
+
+namespace
+{
+
+bool readInputId(udev_device* input, const char* attribute, unsigned int& id)
+{
+  const char* value = udev_device_get_sysattr_value(input, attribute);
+  if (!value)
+    return false;
+
+  const char* end = value + std::strlen(value);
+  const auto result = std::from_chars(value, end, id, 16);
+  return result.ec == std::errc{} && result.ptr == end;
+}
+
+bool isIgnoredEventNode(udev_device* device, const std::vector<DeviceModel>& ignored_devices)
+{
+  if (ignored_devices.empty())
+    return false;
+
+  while (device && (device = udev_device_get_parent_with_subsystem_devtype(device, "input", nullptr)))
+  {
+    DeviceModel model;
+    if (readInputId(device, "id/vendor", model.vendor_id) && readInputId(device, "id/product", model.product_id))
+      return std::find(ignored_devices.begin(), ignored_devices.end(), model) != ignored_devices.end();
+  }
+  return false;
+}
+
+}  // namespace
 
 class UdevInputSource
 {
@@ -83,6 +114,18 @@ public:
     return udev_monitor_get_fd(monitor_);
   }
 
+  [[nodiscard]] bool isIgnoredPath(const std::string& path, const std::vector<DeviceModel>& ignored_devices) const
+  {
+    if (ignored_devices.empty())
+      return false;
+
+    const std::string name = path.substr(path.rfind('/') + 1);
+    udev_device* device = udev_device_new_from_subsystem_sysname(context_, "input", name.c_str());
+    const bool ignored = isIgnoredEventNode(device, ignored_devices);
+    udev_device_unref(device);
+    return ignored;
+  }
+
   [[nodiscard]] ReceiveResult receive(const DeviceConfig& config,
                                       const std::vector<unsigned int>& relevant_keyboard_keys)
   {
@@ -104,10 +147,12 @@ public:
     const auto value_or_empty = [](const char* value) { return value ? std::string{ value } : std::string{}; };
     const std::string action = value_or_empty(udev_device_get_action(device));
     const std::string path = value_or_empty(udev_device_get_devnode(device));
-    udev_device_unref(device);
 
     constexpr const char* event_device_prefix = "/dev/input/event";
-    if (action != "add" || path.compare(0, std::strlen(event_device_prefix), event_device_prefix) != 0)
+    const bool relevant = action == "add" && path.rfind(event_device_prefix, 0) == 0 &&
+                          !isIgnoredEventNode(device, config.ignored_devices);
+    udev_device_unref(device);
+    if (!relevant)
       return ReceiveResult::Irrelevant;
 
     auto handle = openInputDevice(path, false);
@@ -361,7 +406,8 @@ std::vector<std::string> DeviceManager::listEventDevicePaths() const
   return paths;
 }
 
-std::vector<InputDeviceHandle> DeviceManager::acquireKeyboards(const std::string& mouse_path) const
+std::vector<InputDeviceHandle> DeviceManager::acquireKeyboards(const UdevInputSource& source,
+                                                              const std::string& mouse_path) const
 {
   std::vector<InputDeviceHandle> keyboards;
   if (relevant_keyboard_keys_.empty())
@@ -369,7 +415,7 @@ std::vector<InputDeviceHandle> DeviceManager::acquireKeyboards(const std::string
 
   for (const std::string& path : listEventDevicePaths())
   {
-    if (path == mouse_path)
+    if (path == mouse_path || source.isIgnoredPath(path, config_.ignored_devices))
       continue;
     auto handle = openInputDevice(path);
     if (!handle || handle->info().isVirtualDevice())
@@ -436,6 +482,8 @@ AcquireResult DeviceManager::acquireSessionDevices()
     std::vector<InputDeviceHandle> candidates;
     for (const std::string& path : listEventDevicePaths())
     {
+      if (source->isIgnoredPath(path, config_.ignored_devices))
+        continue;
       auto handle = openInputDevice(path);
       if (!handle || handle->info().isVirtualDevice())
         continue;
@@ -555,7 +603,7 @@ AcquireResult DeviceManager::acquireSessionDevices()
     const std::string mouse_path = mouse->info().path;
     SessionDevices devices;
     devices.mouse = std::move(*mouse);
-    devices.keyboards = acquireKeyboards(mouse_path);
+    devices.keyboards = acquireKeyboards(*source, mouse_path);
 
     const DrainResult final_drain = drainUdevEvents(*source, config_, relevant_keyboard_keys_);
     if (final_drain == DrainResult::Error)

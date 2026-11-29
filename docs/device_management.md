@@ -86,6 +86,8 @@ metadata only; it never opens the selected device or exchanges reports with it. 
 standard-only mouse or keyboard, while gaming devices with a vendor-defined configuration interface are commonly
 visible. A hidden model can still be entered directly in TOML.
 
+With exclusions configured, discovery uses libudev to read the model IDs from the input parent before opening the event node.
+It also checks the IDs on the opened handle in case sysfs was unavailable or the node changed during discovery.
 When a model matches, all of its event nodes are ignored consistently during hotplug classification, active-mouse
 selection, and keyboard enumeration. This naturally covers composite HID devices that expose separate mouse,
 keyboard, and consumer-control event nodes with the same model ID. The daemon's own `Virtual Smooth Mouse` is

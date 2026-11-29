@@ -81,7 +81,8 @@ public:
 
 private:
   [[nodiscard]] std::vector<std::string> listEventDevicePaths() const;
-  [[nodiscard]] std::vector<InputDeviceHandle> acquireKeyboards(const std::string& mouse_path) const;
+  [[nodiscard]] std::vector<InputDeviceHandle> acquireKeyboards(const UdevInputSource& source,
+                                                                const std::string& mouse_path) const;
 
   DeviceConfig config_;
   std::vector<unsigned int> relevant_keyboard_keys_;
