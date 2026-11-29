@@ -243,8 +243,11 @@ int main(int argc, char** argv)
   if (dampingLayout)
   {
     check(dampingLayout->count() == 2, "a slider row keeps its label and control");
-    check(dampingLayout->itemAt(1)->widget() != nullptr && dampingLayout->stretch(1) >= 2,
+    auto* dampingControl = dampingLayout->itemAt(1)->widget();
+    check(dampingControl != nullptr && dampingLayout->stretch(1) >= 2,
           "a slider row gives the remaining width to its control");
+    check(dampingControl != nullptr && dampingControl->maximumWidth() > 440,
+          "a slider row is no longer capped, so it cannot be centred by a cap");
   }
 
   int fieldCount = 0;
@@ -254,6 +257,77 @@ int main(int argc, char** argv)
       ++fieldCount;
   }
   check(fieldCount == 50, "all fifty annotated fields survive the accordion migration");
+
+  // Every field row has to share one left edge: the control column starts right
+  // after the fixed-width label column. Slider rows used to be capped at 440 px
+  // and centred once their row grew wider than that, which is the wide-layout
+  // regression this block pins down.
+  const auto checkControlLeftEdges = [&page]() {
+    int rows = 0;
+    int referenceLeft = -1;
+    QString referenceName;
+    for (QWidget* row : page.findChildren<QWidget*>())
+    {
+      if (!row->objectName().startsWith(QStringLiteral("field_")) || row->isHidden())
+        continue;
+      auto* rowLayout = qobject_cast<QHBoxLayout*>(row->layout());
+      if (!rowLayout || rowLayout->count() < 2)
+        continue;
+      QWidget* labelWidget = rowLayout->itemAt(0)->widget();
+      QWidget* control = rowLayout->itemAt(1)->widget();
+      if (!labelWidget || !control)
+        continue;
+      ++rows;
+      const int expectedLeft = labelWidget->width() + rowLayout->spacing();
+      if (control->x() != expectedLeft)
+      {
+        QTextStream(stderr) << "FAIL: " << row->objectName() << " control starts at "
+                            << control->x() << " instead of " << expectedLeft << '\n';
+        ++failures;
+      }
+      if (referenceLeft < 0)
+      {
+        referenceLeft = control->x();
+        referenceName = row->objectName();
+      }
+      else if (control->x() != referenceLeft)
+      {
+        QTextStream(stderr) << "FAIL: " << row->objectName() << " control starts at "
+                            << control->x() << " while " << referenceName << " starts at "
+                            << referenceLeft << '\n';
+        ++failures;
+      }
+    }
+    check(rows == 50, "every field row is measured against the shared left edge");
+  };
+
+  QList<QPushButton*> expandedHeaders;
+  for (QPushButton* header : page.findChildren<QPushButton*>())
+  {
+    if (header->objectName().startsWith(QStringLiteral("sectionHeader_")) && header->isChecked())
+      expandedHeaders.append(header);
+  }
+  for (QPushButton* header : page.findChildren<QPushButton*>())
+  {
+    if (header->objectName().startsWith(QStringLiteral("sectionHeader_")) && !header->isChecked())
+      header->click();
+  }
+  QTest::qWait(60);
+  for (const QSize& size : {QSize(594, 446), QSize(1000, 760), QSize(1400, 900)})
+  {
+    page.resize(size);
+    QTest::qWait(60);
+    checkControlLeftEdges();
+  }
+  page.resize(594, 446);
+  QTest::qWait(60);
+  for (QPushButton* header : page.findChildren<QPushButton*>())
+  {
+    if (header->objectName().startsWith(QStringLiteral("sectionHeader_"))
+        && !expandedHeaders.contains(header) && header->isChecked())
+      header->click();
+  }
+  QTest::qWait(60);
 
   auto* help = page.findChild<QToolButton*>(QStringLiteral("help_damping"));
   check(help && !help->toolTip().isEmpty(), "the damping help button carries the description");

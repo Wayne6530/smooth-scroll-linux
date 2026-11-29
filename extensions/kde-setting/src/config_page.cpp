@@ -908,8 +908,9 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
     controlLayout->setSpacing(4);
     if (slider)
     {
+      // The control block must start at the same x as every other field row, so
+      // it takes the whole remaining width instead of being capped and centred.
       control->setMinimumWidth(100);
-      control->setMaximumWidth(440);
       control->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
       controlLayout->addWidget(slider, 1);
     }
@@ -928,7 +929,7 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
     layout->addWidget(control, 3);
   }
   else
-    layout->addWidget(control, 0, Qt::AlignRight | Qt::AlignVCenter);
+    layout->addWidget(control, 0, Qt::AlignLeft | Qt::AlignVCenter);
 
   Editor entry;
   entry.fieldIndex = fieldIndex;
