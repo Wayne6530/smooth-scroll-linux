@@ -44,8 +44,8 @@ int main(int argc, char** argv)
 
   check(plugin.value(QStringLiteral("Name")).toString() == QStringLiteral("Smooth Scroll"),
         "the English name is Smooth Scroll");
-  check(plugin.value(QStringLiteral("Name[zh_CN]")).toString() == QStringLiteral("鼠标滚动"),
-        "the Chinese name is 鼠标滚动");
+  check(plugin.value(QStringLiteral("Name[zh_CN]")).toString() == QStringLiteral("鼠标滚轮"),
+        "the Chinese name is 鼠标滚轮");
   check(plugin.value(QStringLiteral("Icon")).toString() == QStringLiteral("preferences-desktop-mouse"),
         "the icon matches the Mouse KCM");
   check(object.value(QStringLiteral("X-KDE-System-Settings-Parent-Category")).toString() ==

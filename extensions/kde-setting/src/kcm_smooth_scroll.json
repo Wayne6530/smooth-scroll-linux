@@ -10,7 +10,7 @@
         "Icon": "preferences-desktop-mouse",
         "License": "MIT",
         "Name": "Smooth Scroll",
-        "Name[zh_CN]": "鼠标滚动"
+        "Name[zh_CN]": "鼠标滚轮"
     },
     "X-KDE-System-Settings-Parent-Category": "pointing-devices",
     "X-KDE-Weight": 40,

@@ -51,14 +51,14 @@ sudo cmake --install build/kde-setting
 该辅助程序没有 setuid 位。只有当当前用户无法写入配置文件时，才会通过
 `pkexec` 以 root 身份启动它。
 
-打开 **系统设置 → 鼠标和触摸板 → 鼠标滚动**（英文：**System Settings →
+打开 **系统设置 → 鼠标和触摸板 → 鼠标滚轮**（英文：**System Settings →
 Mouse & Touchpad → Smooth Scroll**），或者运行：
 
 ```bash
 kcmshell6 kcm_smooth_scroll
 ```
 
-也可以在系统设置中搜索 “鼠标滚动” 找到该模块。
+也可以在系统设置中搜索 “鼠标滚轮” 找到该模块。
 
 ## 配置标签页
 
