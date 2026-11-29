@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Wayne6530
 
 #include "config_page.h"
+#include "key_code.h"
 #include "live_scroll.h"
 #include "scroll_report.h"
 
@@ -11,6 +12,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -70,6 +72,23 @@ int main(int argc, char** argv)
   qputenv("SMOOTH_SCROLL_CONFIG_WRITER", "direct");
   qputenv("SMOOTH_SCROLL_SHM",
           directory.filePath(QStringLiteral("smooth-scroll-live-ipc")).toUtf8());
+
+  check(evdevKeyCodeFromScanCode(50, KeyCodeSource::X11) == 42,
+        "X11 key code 50 is evdev 42 (Left Shift)");
+  check(evdevKeyCodeFromScanCode(37, KeyCodeSource::X11) == 29,
+        "X11 key code 37 is evdev 29 (Left Ctrl)");
+  check(evdevKeyCodeFromScanCode(133, KeyCodeSource::X11) == 125,
+        "X11 key code 133 is evdev 125 (Left Meta)");
+  check(evdevKeyCodeFromScanCode(42, KeyCodeSource::Evdev) == 42,
+        "a Wayland scan code is already an evdev code");
+  check(evdevKeyCodeFromScanCode(0, KeyCodeSource::Evdev) == 0,
+        "a missing scan code is rejected");
+  check(evdevKeyCodeForQtKey(Qt::Key_Shift) == 42,
+        "the Qt key fallback maps Shift to evdev 42");
+  check(evdevKeyCodeForQtKey(Qt::Key_Control) == 29,
+        "the Qt key fallback maps Control to evdev 29");
+  check(evdevKeyCodeForQtKey(Qt::Key_Meta) == 125,
+        "the Qt key fallback maps Meta to evdev 125");
 
   ConfigPage page;
   check(page.load(), "the page loads the configuration");
@@ -478,6 +497,129 @@ int main(int argc, char** argv)
           "keyboard passthrough keys are saved as an integer array");
     check(keySaved.contains(QStringLiteral("keyboard_passthrough_keys = [42, 54]")),
           "profile keyboard keys are saved as an integer array");
+  }
+
+  auto* brakingHeader = page.findChild<QPushButton*>(QStringLiteral("sectionHeader_braking"));
+  auto* recordBraking =
+      page.findChild<QToolButton*>(QStringLiteral("record_keyboard_braking_keys"));
+  auto* recordPassthrough =
+      page.findChild<QToolButton*>(QStringLiteral("record_keyboard_passthrough_keys"));
+  auto* recordProfile =
+      page.findChild<QToolButton*>(QStringLiteral("record_profile0_keyboard_passthrough_keys"));
+  check(recordBraking && recordPassthrough && recordProfile,
+        "each keyboard binding field has a record button");
+  auto* removeBraking =
+      page.findChild<QToolButton*>(QStringLiteral("remove_keyboard_braking_keys"));
+  auto* removePassthrough =
+      page.findChild<QToolButton*>(QStringLiteral("remove_keyboard_passthrough_keys"));
+  auto* removeProfile =
+      page.findChild<QToolButton*>(QStringLiteral("remove_profile0_keyboard_passthrough_keys"));
+  check(removeBraking && removePassthrough && removeProfile,
+        "each keyboard binding field has a remove button");
+  if (recordBraking && brakingKeys)
+  {
+    if (brakingHeader && !brakingHeader->isChecked())
+      brakingHeader->click();
+
+    const auto pressKey = [](QWidget* target, int key, quint32 scanCode) {
+      QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, scanCode, scanCode, 0u);
+      QApplication::sendEvent(target, &press);
+      QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, scanCode, 0u);
+      QApplication::sendEvent(target, &release);
+    };
+
+    recordBraking->click();
+    check(recordBraking->isChecked(), "clicking Record starts a key capture");
+    pressKey(brakingKeys, Qt::Key_F13, 183);
+    check(!recordBraking->isChecked(), "pressing a key ends the key capture");
+    check(brakingKeys->text().endsWith(QStringLiteral("183")),
+          "the recorded key code is appended to the list");
+    check(page.isDirty(), "recording a key marks the page dirty");
+
+    const QString afterRecord = brakingKeys->text();
+    recordBraking->click();
+    pressKey(brakingKeys, Qt::Key_Escape, 9);
+    check(!recordBraking->isChecked(), "Esc cancels the key capture");
+    check(brakingKeys->text() == afterRecord, "cancelling leaves the key list unchanged");
+
+    recordBraking->click();
+    recordBraking->click();
+    check(!recordBraking->isChecked(), "clicking Record again stops the key capture");
+    check(brakingKeys->text() == afterRecord,
+          "stopping the capture leaves the key list unchanged");
+
+    recordBraking->click();
+    QMetaObject::invokeMethod(qApp, "focusChanged", Qt::DirectConnection,
+                              Q_ARG(QWidget*, brakingKeys),
+                              Q_ARG(QWidget*, static_cast<QWidget*>(nullptr)));
+    check(!recordBraking->isChecked(), "losing focus cancels the key capture");
+    check(brakingKeys->text() == afterRecord,
+          "losing focus leaves the key list unchanged");
+
+    recordBraking->click();
+    pressKey(brakingKeys, Qt::Key_F13, 183);
+    check(brakingKeys->text().count(QStringLiteral("183")) == 1,
+          "a key that is already bound is not appended twice");
+
+    check(page.save(), "the recorded keys are saved");
+    QFile recordedFile(path);
+    check(recordedFile.open(QIODevice::ReadOnly | QIODevice::Text),
+          "the saved recorded key file is readable");
+    const QString recordedText = QString::fromUtf8(recordedFile.readAll());
+    check(recordedText.contains(QStringLiteral("keyboard_braking_keys = [42, 54, 183]")),
+          "the recorded key is saved as an integer array");
+
+    removeBraking->click();
+    check(!brakingKeys->text().endsWith(QStringLiteral("183")),
+          "Remove takes the last key out of the list");
+    check(page.save(), "removing a key is saved");
+    QFile removedFile(path);
+    check(removedFile.open(QIODevice::ReadOnly | QIODevice::Text),
+          "the saved remove file is readable");
+    const QString removedText = QString::fromUtf8(removedFile.readAll());
+    check(removedText.contains(QStringLiteral("keyboard_braking_keys = [42, 54]")),
+          "removing a key is saved as a shorter integer array");
+
+    auto* profileRecordEditor =
+        page.findChild<QLineEdit*>(QStringLiteral("editor_profile0_keyboard_passthrough_keys"));
+    auto* profileHeader = page.findChild<QPushButton*>(QStringLiteral("sectionHeader_profile0"));
+    if (recordProfile && profileRecordEditor)
+    {
+      if (profileHeader && !profileHeader->isChecked())
+        profileHeader->click();
+      recordProfile->click();
+      pressKey(profileRecordEditor, Qt::Key_F14, 184);
+      check(profileRecordEditor->text().endsWith(QStringLiteral("184")),
+            "a profile keyboard field can record a key");
+      check(page.save(), "the recorded profile key is saved");
+      QFile profileFile(path);
+      check(profileFile.open(QIODevice::ReadOnly | QIODevice::Text),
+            "the saved profile key file is readable");
+      const QString profileText = QString::fromUtf8(profileFile.readAll());
+      check(profileText.contains(
+                QStringLiteral("keyboard_passthrough_keys = [42, 54, 184]")),
+            "the recorded profile key is saved as an integer array");
+    }
+
+    brakingKeys->setText(QString());
+    QTest::keyClick(brakingKeys, Qt::Key_Return);
+    check(brakingKeys->text().isEmpty(), "an empty key list can be committed");
+    recordBraking->click();
+    pressKey(brakingKeys, Qt::Key_F15, 185);
+    check(brakingKeys->text() == QStringLiteral("185"),
+          "a recorded key fills an empty key list");
+    check(page.save(), "a key recorded into an empty list is saved");
+    QFile emptyFile(path);
+    check(emptyFile.open(QIODevice::ReadOnly | QIODevice::Text),
+          "the saved empty-list file is readable");
+    const QString emptyText = QString::fromUtf8(emptyFile.readAll());
+    check(emptyText.contains(QStringLiteral("keyboard_braking_keys = [185]")),
+          "an empty list with one recorded key is saved as a one element array");
+
+    brakingKeys->setText(QString());
+    QTest::keyClick(brakingKeys, Qt::Key_Return);
+    removeBraking->click();
+    check(brakingKeys->text().isEmpty(), "removing from an empty list changes nothing");
   }
 
   ConfigPage invalid;

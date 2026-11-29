@@ -12,6 +12,7 @@
 
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QScrollArea;
 class QSlider;
@@ -55,6 +56,8 @@ private:
     QString baseToolTip;
     QString key;
     int profile = -1;
+    QToolButton* recordButton = nullptr;
+    QToolButton* removeButton = nullptr;
   };
 
   void buildUi();
@@ -82,6 +85,14 @@ private:
   QString groupTitle(const QString& group) const;
   void updateReport();
   void updateLiveTestVisibility(bool visible);
+  void startKeyRecording(int fieldIndex);
+  void removeLastKey(int fieldIndex);
+  void handleFocusChanged(QWidget* old, QWidget* now);
+  void stopKeyRecording();
+  void cancelKeyRecording();
+  void endKeyCapture();
+  void commitKeyRecording(int code);
+  bool eventFilter(QObject* watched, QEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   QVariantMap simulationValues(const ConfigDocument& document) const;
   void cacheDefaultValues();
@@ -110,6 +121,10 @@ private:
   QVariantMap m_savedSmoothValues;
   bool m_savedSmoothValuesValid = false;
   bool m_instantActive = false;
+  int m_recordingField = -1;
+  QLineEdit* m_recordingEditor = nullptr;
+  QToolButton* m_recordingButton = nullptr;
+  QString m_recordingPlaceholder;
   QString m_status;
   bool m_loading = false;
   bool m_loadFailed = false;
