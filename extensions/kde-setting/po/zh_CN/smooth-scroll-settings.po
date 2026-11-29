@@ -571,3 +571,41 @@ msgstr "实时测试"
 msgid "Show or hide the live scroll test."
 msgstr "显示或隐藏实时滚动测试。"
 
+msgid "Record"
+msgstr "录制"
+
+msgid "Click, then press the key to add it to the list. Esc cancels."
+msgstr "点击后按下要添加的按键，按 Esc 取消。"
+
+msgid "Record a key for %1"
+msgstr "为 %1 录制按键"
+
+msgid "Press the key to bind... (Esc cancels)"
+msgstr "请按下要绑定的按键……（Esc 取消）"
+
+msgid "Recording %1: press the key to bind, or press Esc to cancel."
+msgstr "正在录制 %1：请按下要绑定的按键，或按 Esc 取消。"
+
+msgid "Key recording cancelled."
+msgstr "已取消按键录制。"
+
+msgid "That key cannot be bound. Press another key, or press Esc to cancel."
+msgstr "无法绑定该按键。请按其他按键，或按 Esc 取消。"
+
+msgid "Added %1."
+msgstr "已添加 %1。"
+
+msgid "%1 is already in the list."
+msgstr "%1 已在列表中。"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Remove the last key from the list."
+msgstr "从列表中移除最后一个按键。"
+
+msgid "Remove the last key from %1"
+msgstr "从 %1 移除最后一个按键"
+
+msgid "Removed %1."
+msgstr "已移除 %1。"

@@ -42,6 +42,7 @@ set(SMOOTH_SCROLL_SETTINGS_SOURCES
   src/config_document.cpp
   src/config_writer.cpp
   src/config_page.cpp
+  src/key_code.cpp
   src/instant_scroll.cpp
   src/service_page.cpp
   src/secondary_text.cpp

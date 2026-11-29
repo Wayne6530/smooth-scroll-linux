@@ -5,16 +5,20 @@
 
 #include "config_writer.h"
 #include "instant_scroll.h"
+#include "key_code.h"
 #include "live_scroll.h"
 #include "scroll_report.h"
 #include "secondary_text.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -61,6 +65,18 @@ QString editorObjectName(const QString& key, int profile)
 {
   return profile >= 0 ? QStringLiteral("editor_profile%1_%2").arg(profile).arg(key)
                       : QStringLiteral("editor_%1").arg(key);
+}
+
+QString recordObjectName(const QString& key, int profile)
+{
+  return profile >= 0 ? QStringLiteral("record_profile%1_%2").arg(profile).arg(key)
+                      : QStringLiteral("record_%1").arg(key);
+}
+
+QString removeObjectName(const QString& key, int profile)
+{
+  return profile >= 0 ? QStringLiteral("remove_profile%1_%2").arg(profile).arg(key)
+                      : QStringLiteral("remove_%1").arg(key);
 }
 
 QString fieldObjectName(const QString& key, int profile)
@@ -178,6 +194,16 @@ QString displayKeyArray(const QVariantList& values)
   for (const QVariant& value : values)
     parts.push_back(keyboardKeyLabel(value.toInt()));
   return parts.join(QStringLiteral(", "));
+}
+
+void setKeyEditorText(QLineEdit* line, const QVariantList& values)
+{
+  if (!line)
+    return;
+  const QSignalBlocker blocker(line);
+  line->setText(displayKeyArray(values));
+  line->setProperty("invalid", false);
+  line->setStyleSheet(QString());
 }
 
 // Accepts both the plain integer form ("42, 54") and the labelled form
@@ -499,6 +525,7 @@ bool ConfigPage::load()
 
 void ConfigPage::clearSections()
 {
+  endKeyCapture();
   m_editors.clear();
   m_topLevelByKey.clear();
   m_sectionHeaders.clear();
@@ -831,7 +858,49 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
 
   QSlider* slider = createValueSlider(field, editor, row);
   QWidget* control = editor;
-  if (slider || !meta.unit.isEmpty())
+  QToolButton* recordButton = nullptr;
+  QToolButton* removeButton = nullptr;
+  if (isKeyboardKeyField(meta.key))
+  {
+    // The line edit stays the field editor; the button only appends the key
+    // that is pressed next, so typed input and recording share one value.
+    control = new QWidget(row);
+    auto* controlLayout = new QHBoxLayout(control);
+    controlLayout->setContentsMargins(0, 0, 0, 0);
+    controlLayout->setSpacing(4);
+    controlLayout->addWidget(editor, 1);
+
+    recordButton = new QToolButton(control);
+    recordButton->setObjectName(recordObjectName(meta.key, field.profile));
+    recordButton->setText(i18nd("smooth-scroll-settings", "Record"));
+    recordButton->setCheckable(true);
+    recordButton->setAutoRaise(true);
+    recordButton->setToolTip(i18nd("smooth-scroll-settings",
+                                   "Click, then press the key to add it to the list. "
+                                   "Esc cancels."));
+    recordButton->setAccessibleName(
+        i18nd("smooth-scroll-settings", "Record a key for %1", labelText));
+    controlLayout->addWidget(recordButton, 0, Qt::AlignVCenter);
+    connect(recordButton, &QToolButton::clicked, this, [this, fieldIndex](bool checked) {
+      if (checked)
+        startKeyRecording(fieldIndex);
+      else
+        cancelKeyRecording();
+    });
+
+    removeButton = new QToolButton(control);
+    removeButton->setObjectName(removeObjectName(meta.key, field.profile));
+    removeButton->setText(i18nd("smooth-scroll-settings", "Remove"));
+    removeButton->setAutoRaise(true);
+    removeButton->setToolTip(
+        i18nd("smooth-scroll-settings", "Remove the last key from the list."));
+    removeButton->setAccessibleName(
+        i18nd("smooth-scroll-settings", "Remove the last key from %1", labelText));
+    controlLayout->addWidget(removeButton, 0, Qt::AlignVCenter);
+    connect(removeButton, &QToolButton::clicked, this,
+            [this, fieldIndex] { removeLastKey(fieldIndex); });
+  }
+  else if (slider || !meta.unit.isEmpty())
   {
     control = new QWidget(row);
     auto* controlLayout = new QHBoxLayout(control);
@@ -870,6 +939,8 @@ QWidget* ConfigPage::createFieldRow(int fieldIndex)
   entry.key = meta.key;
   entry.profile = field.profile;
   entry.baseToolTip = descriptionText;
+  entry.recordButton = recordButton;
+  entry.removeButton = removeButton;
   m_editors.push_back(entry);
   return row;
 }
@@ -1133,6 +1204,214 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
     });
   }
   return editor;
+}
+
+void ConfigPage::startKeyRecording(int fieldIndex)
+{
+  if (fieldIndex < 0 || fieldIndex >= m_document.fields().size())
+    return;
+
+  const Editor* entry = nullptr;
+  for (const Editor& candidate : m_editors)
+  {
+    if (candidate.fieldIndex == fieldIndex)
+    {
+      entry = &candidate;
+      break;
+    }
+  }
+  if (!entry || !entry->recordButton || !isKeyboardKeyField(entry->key))
+    return;
+  auto* line = qobject_cast<QLineEdit*>(entry->editor);
+  if (!line)
+    return;
+  if (m_recordingField == fieldIndex)
+    return;
+
+  cancelKeyRecording();
+
+  m_recordingField = fieldIndex;
+  m_recordingEditor = line;
+  m_recordingButton = entry->recordButton;
+  m_recordingPlaceholder = line->placeholderText();
+
+  line->installEventFilter(this);
+  line->setPlaceholderText(i18nd("smooth-scroll-settings",
+                                 "Press the key to bind... (Esc cancels)"));
+  {
+    const QSignalBlocker blocker(m_recordingButton);
+    m_recordingButton->setChecked(true);
+  }
+  line->setFocus(Qt::OtherFocusReason);
+  // The grab only covers this application; desktop shortcuts such as Meta or
+  // Ctrl combinations are still handled by the window manager.
+  line->grabKeyboard();
+  connect(qApp, &QApplication::focusChanged, this, &ConfigPage::handleFocusChanged,
+          Qt::UniqueConnection);
+  setStatus(i18nd("smooth-scroll-settings",
+                  "Recording %1: press the key to bind, or press Esc to cancel.",
+                  localizedLabel(m_document.fields().at(fieldIndex).meta)),
+            false);
+}
+
+void ConfigPage::stopKeyRecording()
+{
+  m_recordingField = -1;
+  if (m_recordingEditor)
+    m_recordingEditor->setPlaceholderText(m_recordingPlaceholder);
+  if (m_recordingButton)
+  {
+    const QSignalBlocker blocker(m_recordingButton);
+    m_recordingButton->setChecked(false);
+  }
+}
+
+void ConfigPage::cancelKeyRecording()
+{
+  const bool wasRecording = m_recordingField >= 0;
+  stopKeyRecording();
+  endKeyCapture();
+  if (wasRecording)
+    setStatus(i18nd("smooth-scroll-settings", "Key recording cancelled."), false);
+}
+
+void ConfigPage::endKeyCapture()
+{
+  disconnect(qApp, &QApplication::focusChanged, this, &ConfigPage::handleFocusChanged);
+  if (m_recordingEditor)
+  {
+    m_recordingEditor->removeEventFilter(this);
+    if (QWidget::keyboardGrabber() == m_recordingEditor)
+      m_recordingEditor->releaseKeyboard();
+  }
+  m_recordingField = -1;
+  m_recordingEditor = nullptr;
+  m_recordingButton = nullptr;
+  m_recordingPlaceholder.clear();
+}
+
+void ConfigPage::commitKeyRecording(int code)
+{
+  if (m_recordingField < 0 || code <= 0)
+    return;
+
+  const int fieldIndex = m_recordingField;
+  QVariantList values = m_document.fields().at(fieldIndex).value.toList();
+  const QString label = keyboardKeyLabel(code);
+  if (values.contains(code))
+  {
+    stopKeyRecording();
+    setStatus(i18nd("smooth-scroll-settings", "%1 is already in the list.", label), false);
+    return;
+  }
+
+  values.push_back(code);
+  if (!m_document.setValue(fieldIndex, values))
+  {
+    stopKeyRecording();
+    return;
+  }
+  setKeyEditorText(m_recordingEditor, values);
+  updateDependencies();
+  updateReport();
+  setStatus(i18nd("smooth-scroll-settings", "Added %1.", label), false);
+  emit dirtyChanged(true);
+  // Keep the grab and the event filter until the key is released so that key
+  // repeat cannot leak characters into the line edit after the commit.
+  stopKeyRecording();
+}
+
+void ConfigPage::removeLastKey(int fieldIndex)
+{
+  if (fieldIndex < 0 || fieldIndex >= m_document.fields().size())
+    return;
+
+  const Field& field = m_document.fields().at(fieldIndex);
+  if (!isKeyboardKeyField(field.meta.key))
+    return;
+  if (m_recordingField == fieldIndex)
+    cancelKeyRecording();
+
+  QVariantList values = field.value.toList();
+  if (values.isEmpty())
+    return;
+
+  const int removed = values.takeLast().toInt();
+  if (!m_document.setValue(fieldIndex, values))
+    return;
+  for (const Editor& entry : m_editors)
+  {
+    if (entry.fieldIndex == fieldIndex)
+    {
+      setKeyEditorText(qobject_cast<QLineEdit*>(entry.editor), values);
+      break;
+    }
+  }
+  updateDependencies();
+  updateReport();
+  setStatus(i18nd("smooth-scroll-settings", "Removed %1.", keyboardKeyLabel(removed)), false);
+  emit dirtyChanged(true);
+}
+
+void ConfigPage::handleFocusChanged(QWidget* old, QWidget* now)
+{
+  if (m_recordingField < 0 || old != m_recordingEditor)
+    return;
+  // Focus moves to the recording controls of this row are part of the flow:
+  // the Record button toggles the capture off and Remove edits the list.
+  if (now && now == m_recordingButton)
+    return;
+  for (const Editor& entry : m_editors)
+  {
+    if (entry.fieldIndex == m_recordingField && now && now == entry.removeButton)
+      return;
+  }
+  cancelKeyRecording();
+}
+
+bool ConfigPage::eventFilter(QObject* watched, QEvent* event)
+{
+  if (watched != m_recordingEditor)
+    return QWidget::eventFilter(watched, event);
+
+  switch (event->type())
+  {
+  case QEvent::KeyPress:
+  {
+    auto* keyEvent = static_cast<QKeyEvent*>(event);
+    if (keyEvent->isAutoRepeat())
+      return true;
+    if (m_recordingField < 0)
+      return true;  // the key that finished the recording is still held down
+    if (keyEvent->key() == Qt::Key_Escape)
+    {
+      cancelKeyRecording();
+      return true;
+    }
+    const int code = evdevKeyCodeForEvent(*keyEvent,
+                                          sessionKeyCodeSource(QGuiApplication::platformName()));
+    if (code <= 0)
+    {
+      setStatus(i18nd("smooth-scroll-settings",
+                      "That key cannot be bound. Press another key, or press Esc to cancel."),
+                true);
+      return true;
+    }
+    commitKeyRecording(code);
+    return true;
+  }
+  case QEvent::KeyRelease:
+    if (m_recordingField < 0)
+      endKeyCapture();
+    return true;
+  case QEvent::ShortcutOverride:
+    // Keep application shortcuts such as Ctrl+C from stealing the key.
+    event->accept();
+    return true;
+  default:
+    break;
+  }
+  return QWidget::eventFilter(watched, event);
 }
 
 QVariant ConfigPage::currentValue(int fieldIndex) const
