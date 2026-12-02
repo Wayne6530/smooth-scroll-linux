@@ -8,12 +8,13 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <limits>
+#include <string>
 
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <toml++/toml.hpp>
-#include <unistd.h>
 
 namespace smooth_scroll
 {
@@ -68,55 +69,61 @@ bool readKeyList(const toml::table& table, const char* name, std::vector<unsigne
   return true;
 }
 
-bool readIgnoredDevices(const toml::table& table, std::vector<DeviceModel>& ignored_devices)
+bool readDeviceFilter(const toml::table& root, DeviceFilter& filter)
 {
-  const auto node = table["ignored_devices"];
-  if (!node)
-    return true;
-
-  const auto* array = node.as_array();
-  if (!array)
+  if (!root.contains("device_filter_mode") && !root.contains("device_filter_rules"))
   {
-    SPDLOG_ERROR("Config 'ignored_devices' must be an array of device model tables");
+    filter = DeviceFilter{};
+    return true;
+  }
+
+  const auto mode = root["device_filter_mode"].value_exact<std::int64_t>();
+  const auto* rules = root["device_filter_rules"].as_array();
+  if ((mode != 0 && mode != 1) || !rules)
+  {
+    SPDLOG_ERROR("Set device_filter_mode to 0 (deny) or 1 (allow) and supply a device_filter_rules array");
+    return false;
+  }
+  if (mode == 1 && rules->empty())
+  {
+    SPDLOG_ERROR("Allow mode requires at least one rule in device_filter_rules");
     return false;
   }
 
-  std::size_t index = 0;
-  for (const auto& element : *array)
+  DeviceFilter parsed;
+  parsed.mode = static_cast<DeviceFilter::Mode>(*mode);
+  for (const auto& element : *rules)
   {
-    const auto* device_table = element.as_table();
-    if (!device_table)
+    if (const auto* table = element.as_table())
     {
-      SPDLOG_ERROR("Config 'ignored_devices[{}]' must be a table", index);
-      return false;
-    }
+      DeviceRule rule;
+      rule.name = (*table)["name"].value<std::string>();
+      const auto vendor = (*table)["vendor_id"].value_exact<std::int64_t>();
+      const auto product = (*table)["product_id"].value_exact<std::int64_t>();
+      if (vendor && product && *vendor >= 0 && *vendor <= 0xffff && *product >= 0 && *product <= 0xffff)
+        rule.ids = DeviceIds{ static_cast<unsigned>(*vendor), static_cast<unsigned>(*product) };
 
-    const auto vendor_id = (*device_table)["vendor_id"].value<unsigned int>();
-    const auto product_id = (*device_table)["product_id"].value<unsigned int>();
-    constexpr unsigned int maximum_id = std::numeric_limits<std::uint16_t>::max();
-    if (!vendor_id || !product_id || *vendor_id > maximum_id || *product_id > maximum_id)
-    {
-      SPDLOG_ERROR("Config 'ignored_devices[{}]' must contain 16-bit unsigned vendor_id and product_id values", index);
-      return false;
-    }
-
-    for (const auto& [key, value] : *device_table)
-    {
-      static_cast<void>(value);
-      if (key != "vendor_id" && key != "product_id")
+      const std::size_t matchedFields = (rule.name ? 1 : 0) + (rule.ids ? 2 : 0);
+      if (matchedFields && matchedFields == table->size() && (!rule.name || !rule.name->empty()))
       {
-        SPDLOG_ERROR("Config 'ignored_devices[{}]' contains unsupported field '{}'", index, key.str());
-        return false;
+        parsed.devices.push_back(std::move(rule));
+        continue;
       }
     }
-
-    DeviceModel model{ *vendor_id, *product_id };
-    if (std::find(ignored_devices.begin(), ignored_devices.end(), model) == ignored_devices.end())
-      ignored_devices.push_back(model);
-    ++index;
+    SPDLOG_ERROR("Invalid device_filter_rules[{}]: use a nonempty name, a 16-bit vendor_id/product_id pair, or both",
+                 parsed.devices.size());
+    return false;
   }
 
-  SPDLOG_INFO("Config loaded: ignored_devices contains {} device model(s)", ignored_devices.size());
+  for (const auto& rule : parsed.devices)
+    if (rule.ids && rule.name &&
+        std::any_of(parsed.devices.begin(), parsed.devices.end(), [&](const DeviceRule& other) {
+          return !other.name && other.ids && other.ids->vendor == rule.ids->vendor &&
+                 other.ids->product == rule.ids->product;
+        }))
+      SPDLOG_WARN("Device filter rule for '{}' is covered by its model-only rule", *rule.name);
+
+  filter = std::move(parsed);
   return true;
 }
 
@@ -171,17 +178,24 @@ void readProfile(const toml::table& table, ProfileConfig& profile)
 
 bool loadConfig(const std::string& path, Config& config)
 {
-  if (access(path.c_str(), R_OK) != 0)
-    SPDLOG_INFO("Config file '{}' is not readable: {}", path, std::strerror(errno));
-
   toml::table table;
-  try
+  std::ifstream input(path, std::ios::binary);
+  if (!input)
   {
-    table = toml::parse_file(path);
+    SPDLOG_INFO("Cannot open config file '{}': {}. Using defaults.", path, std::strerror(errno));
   }
-  catch (const toml::parse_error& error)
+  else
   {
-    SPDLOG_WARN("Parsing failed: {}", error.description());
+    try
+    {
+      table = toml::parse(input, path);
+    }
+    catch (const toml::parse_error& error)
+    {
+      SPDLOG_ERROR("Cannot parse config file '{}' at line {}: {}", path, error.source().begin.line,
+                   error.description());
+      return false;
+    }
   }
 
   if (auto value = table["device_event_debounce_milliseconds"].value<int>(); value && *value >= 0)
@@ -195,7 +209,7 @@ bool loadConfig(const std::string& path, Config& config)
                 config.device_manager.debounce.count());
   }
 
-  if (!readIgnoredDevices(table, config.device_manager.ignored_devices))
+  if (!readDeviceFilter(table, config.device_manager.filter))
     return false;
 
   config.device_manager.direct_mode_toggle_key = DeviceConfig{}.direct_mode_toggle_key;

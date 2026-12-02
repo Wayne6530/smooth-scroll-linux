@@ -21,10 +21,16 @@ for (let a = 0; a < buttons.length; a++) {
   }
 }
 assert.equal(validate({...defaults(), free_spin_button: 0, drag_view_button: 0, auto_scroll_button: 0}).length, 0);
-for (const ignored_devices of [42, [null], [{vendorId:-1, productId:1}], [{vendorId:1, productId:65536}], [{vendorId:1.5, productId:2}]]) {
-  assert.ok(validate({...defaults(), ignored_devices}).some(issue => issue.kind === 'device'));
+assert.equal(validate({...defaults(), device_filter_mode:0, device_filter_rules:[]}).length, 0);
+assert.ok(validate({...defaults(), device_filter_mode:1, device_filter_rules:[]}).some(issue => issue.kind === 'device'));
+for (const devices of [[null], [{}], [{vendorId:0}], [{name:''}], [{name:'\ud800'}], [{name:'\udfff'}], [{vendorId:-1, productId:1}],
+  [{vendorId:1, productId:65536}], [{vendorId:1.5, productId:2}]]) {
+  assert.ok(validate({...defaults(), device_filter_mode:0, device_filter_rules:devices}).some(issue => issue.kind === 'device'));
 }
-assert.equal(validate({...defaults(), ignored_devices:[{vendorId:0,productId:65535}]}).length, 0);
+for (const mode of [1, 0]) {
+  const device_filter_rules = [{vendorId:0,productId:65535}, {name:'PC Speaker 🔊'}];
+  assert.equal(validate({...defaults(), device_filter_mode:mode, device_filter_rules}).length, 0);
+}
 for (const value of [2147483648, NaN, Infinity, 1.5]) {
   assert.ok(validate({...defaults(), device_event_debounce_milliseconds:value}).some(issue => issue.keys.includes('device_event_debounce_milliseconds')));
 }

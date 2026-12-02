@@ -39,18 +39,24 @@ bool readInputId(udev_device* input, const char* attribute, unsigned int& id)
   return result.ec == std::errc{} && result.ptr == end;
 }
 
-bool isIgnoredEventNode(udev_device* device, const std::vector<DeviceModel>& ignored_devices)
+bool excludesEventNode(udev_device* device, const DeviceFilter& filter)
 {
-  if (ignored_devices.empty())
+  if (filter.devices.empty())
     return false;
-
-  while (device && (device = udev_device_get_parent_with_subsystem_devtype(device, "input", nullptr)))
+  const char* name = nullptr;
+  std::optional<DeviceIds> ids;
+  if (device)
   {
-    DeviceModel model;
-    if (readInputId(device, "id/vendor", model.vendor_id) && readInputId(device, "id/product", model.product_id))
-      return std::find(ignored_devices.begin(), ignored_devices.end(), model) != ignored_devices.end();
+    auto* input = udev_device_get_parent_with_subsystem_devtype(device, "input", nullptr);
+    if (input)
+    {
+      name = udev_device_get_sysattr_value(input, "name");
+      DeviceIds model{};
+      if (readInputId(input, "id/vendor", model.vendor) && readInputId(input, "id/product", model.product))
+        ids = model;
+    }
   }
-  return false;
+  return filter.excludes(ids, name ? name : "");
 }
 
 }  // namespace
@@ -114,14 +120,14 @@ public:
     return udev_monitor_get_fd(monitor_);
   }
 
-  [[nodiscard]] bool isIgnoredPath(const std::string& path, const std::vector<DeviceModel>& ignored_devices) const
+  [[nodiscard]] bool isIgnoredPath(const std::string& path, const DeviceFilter& filter) const
   {
-    if (ignored_devices.empty())
+    if (filter.devices.empty())
       return false;
 
     const std::string name = path.substr(path.rfind('/') + 1);
     udev_device* device = udev_device_new_from_subsystem_sysname(context_, "input", name.c_str());
-    const bool ignored = isIgnoredEventNode(device, ignored_devices);
+    const bool ignored = excludesEventNode(device, filter);
     udev_device_unref(device);
     return ignored;
   }
@@ -149,8 +155,8 @@ public:
     const std::string path = value_or_empty(udev_device_get_devnode(device));
 
     constexpr const char* event_device_prefix = "/dev/input/event";
-    const bool relevant = action == "add" && path.rfind(event_device_prefix, 0) == 0 &&
-                          !isIgnoredEventNode(device, config.ignored_devices);
+    const bool relevant =
+        action == "add" && path.rfind(event_device_prefix, 0) == 0 && !excludesEventNode(device, config.filter);
     udev_device_unref(device);
     if (!relevant)
       return ReceiveResult::Irrelevant;
@@ -162,7 +168,7 @@ public:
       // is not, so a short-lived permission or device-node race cannot leave acquisition asleep indefinitely.
       return ReceiveResult::RelevantAdd;
     }
-    if (handle->info().isVirtualDevice() || isIgnoredDevice(handle->info(), config.ignored_devices))
+    if (handle->info().isVirtualDevice() || config.filter.excludes(handle->info()))
       return ReceiveResult::Irrelevant;
 
     const DeviceCapabilities& capabilities = handle->info().capabilities;
@@ -407,7 +413,7 @@ std::vector<std::string> DeviceManager::listEventDevicePaths() const
 }
 
 std::vector<InputDeviceHandle> DeviceManager::acquireKeyboards(const UdevInputSource& source,
-                                                              const std::string& mouse_path) const
+                                                               const std::string& mouse_path) const
 {
   std::vector<InputDeviceHandle> keyboards;
   if (relevant_keyboard_keys_.empty())
@@ -415,13 +421,12 @@ std::vector<InputDeviceHandle> DeviceManager::acquireKeyboards(const UdevInputSo
 
   for (const std::string& path : listEventDevicePaths())
   {
-    if (path == mouse_path || source.isIgnoredPath(path, config_.ignored_devices))
+    if (path == mouse_path || source.isIgnoredPath(path, config_.filter))
       continue;
     auto handle = openInputDevice(path);
     if (!handle || handle->info().isVirtualDevice())
       continue;
-    if (isIgnoredDevice(handle->info(), config_.ignored_devices) ||
-        !handle->info().capabilities.supportsAnyKey(relevant_keyboard_keys_))
+    if (config_.filter.excludes(handle->info()) || !handle->info().capabilities.supportsAnyKey(relevant_keyboard_keys_))
       continue;
 
     SPDLOG_INFO("Use keyboard device: {} ({})", handle->info().name, handle->info().path);
@@ -482,12 +487,12 @@ AcquireResult DeviceManager::acquireSessionDevices()
     std::vector<InputDeviceHandle> candidates;
     for (const std::string& path : listEventDevicePaths())
     {
-      if (source->isIgnoredPath(path, config_.ignored_devices))
+      if (source->isIgnoredPath(path, config_.filter))
         continue;
       auto handle = openInputDevice(path);
       if (!handle || handle->info().isVirtualDevice())
         continue;
-      if (!isIgnoredDevice(handle->info(), config_.ignored_devices) && handle->info().capabilities.isMouse())
+      if (!config_.filter.excludes(handle->info()) && handle->info().capabilities.isMouse())
         candidates.push_back(std::move(*handle));
     }
 

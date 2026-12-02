@@ -3,17 +3,51 @@
 
 #include "config_document.h"
 
+#include <cstdint>
+#include <string>
+#include <toml++/toml.hpp>
+
 #include <QFile>
 #include <QLocale>
 #include <QRegularExpression>
 #include <QVariantList>
-#include <QVariantMap>
 #include <cmath>
 
 namespace SmoothScrollSettings
 {
 namespace
 {
+
+std::string deviceFilterError(const toml::table& root)
+{
+  if (!root.contains("device_filter_mode") && !root.contains("device_filter_rules"))
+    return {};
+  const auto mode = root["device_filter_mode"].value_exact<std::int64_t>();
+  const auto* rules = root["device_filter_rules"].as_array();
+  if ((mode != 0 && mode != 1) || !rules)
+    return "Set device_filter_mode to 0 (deny) or 1 (allow) and supply a device_filter_rules array";
+  if (mode == 1 && rules->empty())
+    return "Allow mode requires at least one rule in device_filter_rules";
+
+  for (std::size_t i = 0; i < rules->size(); ++i)
+  {
+    const auto* rule = (*rules)[i].as_table();
+    if (rule)
+    {
+      const auto name = (*rule)["name"].value<std::string>();
+      const auto vendor = (*rule)["vendor_id"].value_exact<std::int64_t>();
+      const auto product = (*rule)["product_id"].value_exact<std::int64_t>();
+      const bool hasIds = rule->contains("vendor_id") || rule->contains("product_id");
+      const bool validIds = vendor && product && *vendor >= 0 && *vendor <= 0xffff && *product >= 0 && *product <= 0xffff;
+      const std::size_t expected = (name ? 1 : 0) + (hasIds ? 2 : 0);
+      if (expected && rule->size() == expected && (!name || !name->empty()) && (!hasIds || validIds))
+        continue;
+    }
+    return "Invalid device_filter_rules[" + std::to_string(i) +
+           "]: use a nonempty name, a 16-bit vendor_id/product_id pair, or both";
+  }
+  return {};
+}
 
 QString annotationValue(const QHash<QString, QString>& values, const QString& key)
 {
@@ -85,17 +119,6 @@ QString stripQuotes(QString raw)
     raw.replace("\\n", "\n");
   }
   return raw;
-}
-
-bool parseHexOrDecimal(const QString& text, uint* value)
-{
-  const QString trimmed = text.trimmed();
-  bool ok = false;
-  if (trimmed.startsWith("0x", Qt::CaseInsensitive))
-    *value = trimmed.mid(2).toUInt(&ok, 16);
-  else
-    *value = trimmed.toUInt(&ok, 10);
-  return ok;
 }
 
 }  // namespace
@@ -220,6 +243,40 @@ bool ConfigDocument::parse(QString* error)
       }
     }
 
+    if (field.meta.type == QStringLiteral("device-rule-list"))
+    {
+      // Use TOML source positions so brackets and comments inside strings cannot
+      // terminate a rule list. Keep the exact text for editing and round trips.
+      try
+      {
+        const auto table = toml::parse(m_lines.join('\n').toStdString());
+        const auto* node = table.get("device_filter_rules");
+        if (!node || !node->is_array() || node->source().begin.line != static_cast<unsigned>(index + 1))
+        {
+          if (error)
+            *error = QStringLiteral("device_filter_rules must be a top-level array.");
+          return false;
+        }
+        const auto end = node->source().end;
+        const int last = static_cast<int>(end.line) - 1;
+        const auto codepoints = m_lines.at(last).toUcs4();
+        const auto endOffset = QString::fromUcs4(codepoints.constData(), end.column - 1).size();
+        QStringList parts = m_lines.mid(index, last - index + 1);
+        parts.last().truncate(endOffset);
+        parts.first().remove(0, rawStart);
+        raw = parts.join('\n');
+        field.valueLength = raw.size();
+        field.continuationLines = last - index;
+        index = last;
+      }
+      catch (const toml::parse_error& e)
+      {
+        if (error)
+          *error = QString::fromUtf8(e.description());
+        return false;
+      }
+    }
+
     if (!parseValue(field.meta, raw, &field.value, nullptr))
     {
       pending.clear();
@@ -306,6 +363,11 @@ bool ConfigDocument::parseValue(const FieldMeta& meta, const QString& raw, QVari
     *value = number;
     return true;
   }
+  if (meta.type == QStringLiteral("device-rule-list"))
+  {
+    *value = raw;
+    return true;
+  }
   if (meta.type == QStringLiteral("string"))
   {
     *value = stripQuotes(trimmed);
@@ -339,58 +401,6 @@ bool ConfigDocument::parseValue(const FieldMeta& meta, const QString& raw, QVari
     *value = values;
     return true;
   }
-  if (meta.type == QStringLiteral("hid-device-list"))
-  {
-    if (!trimmed.startsWith('[') || !trimmed.endsWith(']'))
-    {
-      if (error)
-        *error = QStringLiteral("%1 is not an array.").arg(meta.key);
-      return false;
-    }
-    QVariantList devices;
-    const QRegularExpression entryPattern(QStringLiteral("\\{([^}]*)\\}"));
-    const QRegularExpression idPattern(
-        QStringLiteral("(vendor_id|product_id)\\s*=\\s*(0[xX][0-9a-fA-F]+|[0-9]+)"));
-    auto entry = entryPattern.globalMatch(trimmed);
-    while (entry.hasNext())
-    {
-      const QString body = entry.next().captured(1);
-      uint vendor = 0;
-      uint product = 0;
-      bool hasVendor = false;
-      bool hasProduct = false;
-      auto id = idPattern.globalMatch(body);
-      while (id.hasNext())
-      {
-        const auto match = id.next();
-        uint parsed = 0;
-        if (!parseHexOrDecimal(match.captured(2), &parsed))
-          continue;
-        if (match.captured(1) == QStringLiteral("vendor_id"))
-        {
-          vendor = parsed;
-          hasVendor = true;
-        }
-        else
-        {
-          product = parsed;
-          hasProduct = true;
-        }
-      }
-      if (!hasVendor || !hasProduct)
-      {
-        if (error)
-          *error = QStringLiteral("%1 contains an invalid device entry.").arg(meta.key);
-        return false;
-      }
-      QVariantMap device;
-      device.insert(QStringLiteral("vendor_id"), vendor);
-      device.insert(QStringLiteral("product_id"), product);
-      devices.push_back(device);
-    }
-    *value = devices;
-    return true;
-  }
 
   if (error)
     *error = QStringLiteral("%1 uses an unsupported type: %2").arg(meta.key, meta.type);
@@ -400,6 +410,8 @@ bool ConfigDocument::parseValue(const FieldMeta& meta, const QString& raw, QVari
 QString ConfigDocument::serializeValue(const Field& field, QString* error) const
 {
   const FieldMeta& meta = field.meta;
+  if (meta.type == QStringLiteral("device-rule-list"))
+    return field.value.toString();
   if (meta.type == QStringLiteral("bool"))
     return field.value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
   if (meta.type == QStringLiteral("int"))
@@ -425,28 +437,42 @@ QString ConfigDocument::serializeValue(const Field& field, QString* error) const
       parts.push_back(QString::number(item.toInt()));
     return QStringLiteral("[%1]").arg(parts.join(QStringLiteral(", ")));
   }
-  if (meta.type == QStringLiteral("hid-device-list"))
-  {
-    QStringList entries;
-    for (const QVariant& item : field.value.toList())
-    {
-      const QVariantMap device = item.toMap();
-      entries.push_back(QStringLiteral("{ vendor_id = 0x%1, product_id = 0x%2 }")
-                            .arg(device.value(QStringLiteral("vendor_id")).toUInt(), 4, 16, QLatin1Char('0'))
-                            .arg(device.value(QStringLiteral("product_id")).toUInt(), 4, 16, QLatin1Char('0')));
-    }
-    return QStringLiteral("[%1]").arg(entries.join(QStringLiteral(", ")));
-  }
   if (error)
     *error = QStringLiteral("Unsupported setting type: %1").arg(meta.type);
   return {};
 }
 
+bool isDeviceRuleArray(const QString& text)
+{
+  try
+  {
+    const auto table = toml::parse("rules = " + text.toStdString());
+    return table.size() == 1 && table["rules"].is_array();
+  }
+  catch (const toml::parse_error&)
+  {
+    return false;
+  }
+}
+
+QString deviceFilterTextError(const QString& text)
+{
+  try
+  {
+    return QString::fromStdString(deviceFilterError(toml::parse(text.toStdString())));
+  }
+  catch (const toml::parse_error& e)
+  {
+    return QString::fromUtf8(e.description());
+  }
+}
+
 QString ConfigDocument::serialize() const
 {
   QStringList output = m_lines;
-  for (const Field& field : m_fields)
+  for (auto it = m_fields.crbegin(); it != m_fields.crend(); ++it)
   {
+    const Field& field = *it;
     if (!field.dirty || field.line < 0 || field.line >= output.size())
       continue;
     QString line = output[field.line];
@@ -454,6 +480,8 @@ QString ConfigDocument::serialize() const
     const QString value = serializeValue(field, &error);
     if (value.isNull())
       continue;
+    for (int i = 0; i < field.continuationLines; ++i)
+      line += '\n' + output.takeAt(field.line + 1);
     line.replace(field.valueStart, field.valueLength, value);
     output[field.line] = line;
   }
@@ -590,18 +618,6 @@ QString displayValue(const Field& field)
     QStringList parts;
     for (const QVariant& item : field.value.toList())
       parts.push_back(QString::number(item.toInt()));
-    return parts.join(QStringLiteral(", "));
-  }
-  if (meta.type == QStringLiteral("hid-device-list"))
-  {
-    QStringList parts;
-    for (const QVariant& item : field.value.toList())
-    {
-      const QVariantMap device = item.toMap();
-      parts.push_back(QStringLiteral("%1:%2")
-                          .arg(device.value(QStringLiteral("vendor_id")).toUInt(), 4, 16, QLatin1Char('0'))
-                          .arg(device.value(QStringLiteral("product_id")).toUInt(), 4, 16, QLatin1Char('0')));
-    }
     return parts.join(QStringLiteral(", "));
   }
   return field.value.toString();

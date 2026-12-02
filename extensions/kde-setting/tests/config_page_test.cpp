@@ -97,6 +97,29 @@ int main(int argc, char** argv)
   ConfigPage page;
   check(page.load(), "the page loads the configuration");
   check(!page.isDirty(), "the page starts clean");
+  auto* filterMode = page.findChild<QComboBox*>(QStringLiteral("editor_device_filter_mode"));
+  auto* rules = page.findChild<QPlainTextEdit*>(QStringLiteral("editor_device_filter_rules"));
+  check(filterMode && rules, "the device filter has both a mode and an editable rule list");
+  if (!filterMode || !rules)
+    return 1;
+  filterMode->setCurrentIndex(filterMode->findData(1));
+  check(!page.save(), "an empty allow list cannot be applied");
+  rules->setPlainText(QStringLiteral("[{vendor_id=0x046d}]"));
+  check(!page.save(), "an incomplete ID pair cannot be applied");
+  rules->setPlainText(QStringLiteral("[]\nother_key=true"));
+  check(!page.save(), "the rule editor accepts only an array value");
+  const QString ruleText = QStringLiteral("[\n {vendor_id=0,product_id=0}, # ID pair\n"
+                                          " {name='热键🖱 ]#'},\n"
+                                          " {vendor_id=1,product_id=2,name='Keyboard'},\n]");
+  rules->setPlainText(ruleText);
+  check(page.save(), "all three rule formats can be applied together");
+  check(rules->toPlainText() == ruleText, "the saved multiline rules reload in the editor");
+  rules->setPlainText(QStringLiteral("[{name='修改🖱'}]"));
+  check(page.save(), "multiline rules can be replaced with one line");
+  check(rules->toPlainText() == QStringLiteral("[{name='修改🖱'}]"), "Unicode rule text round-trips");
+  filterMode->setCurrentIndex(filterMode->findData(0));
+  rules->setPlainText(QStringLiteral("[]"));
+  check(page.save(), "an empty deny list can be saved after shrinking multiline rules");
   auto* accordion = page.findChild<QScrollArea*>(QStringLiteral("configAccordion"));
   check(accordion != nullptr, "the accordion scroll area exists");
   int sectionCount = 0;
@@ -262,9 +285,9 @@ int main(int argc, char** argv)
     if (widget->objectName().startsWith(QStringLiteral("field_")))
       ++fieldCount;
   }
-  // 43 top-level fields plus the profile name; the six profile keys that repeat
+  // 44 top-level fields plus the profile name; the six profile keys that repeat
   // a top-level setting are not rendered a second time.
-  check(fieldCount == 44, "every configured field is rendered exactly once");
+  check(fieldCount == 45, "every configured field is rendered exactly once");
 
   // Every field row has to share one left edge: the control column starts right
   // after the fixed-width label column. Slider rows used to be capped at 440 px
@@ -306,7 +329,7 @@ int main(int argc, char** argv)
         ++failures;
       }
     }
-    check(rows == 44, "every field row is measured against the shared left edge");
+    check(rows == 45, "every field row is measured against the shared left edge");
   };
 
   QList<QPushButton*> expandedHeaders;

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/nav.css">
   <link rel="stylesheet" href="css/presets.css">
+  <link rel="stylesheet" href="css/content.css">
 </head>
 <body>
   <div id="nav"></div>
@@ -69,10 +70,62 @@
         <canvas id="chart-displacement"></canvas>
       </div>
     </div>
+    <section class="viz-panel" id="device-tools" aria-labelledby="device-tools-title" hidden>
+      <h2 id="device-tools-title" data-device-label="device.find-name"></h2>
+      <section class="rule-source">
+        <h3 data-device-label="device.manual"></h3>
+        <form id="device-rule-form">
+          <div class="candidate-row">
+            <div class="manual-fields">
+              <div class="manual-id-pair">
+                <span class="rule-badge rule-badge-ids">I</span>
+                <input class="param-input" name="vendorId" data-placeholder="device.vendor-placeholder" data-device-input="device.vendorId">
+                <span>:</span>
+                <input class="param-input" name="productId" data-placeholder="device.product-placeholder" data-device-input="device.productId">
+              </div>
+              <label><span class="rule-badge rule-badge-name">N</span><input class="param-input" name="name" data-placeholder="device.name-placeholder" data-device-input="device.name"></label>
+            </div>
+          </div>
+          <p id="rule-entry-error" role="alert"></p>
+        </form>
+      </section>
+      <section class="rule-source">
+        <div class="source-actions">
+          <h3 data-device-label="device.browser"></h3>
+          <button type="button" class="btn" id="authorize-hid" data-device-label="device.authorize"></button>
+        </div>
+        <div id="hid-candidates"></div>
+        <span id="hid-status" class="hid-device-status" role="status"></span>
+      </section>
+      <section class="rule-source">
+        <div class="source-actions">
+          <h3 id="linux-device-source" data-device-label="device.terminal"></h3>
+          <button type="button" class="btn" id="open-device-import" aria-haspopup="dialog" aria-controls="device-import-dialog" data-device-label="device.import-output"></button>
+        </div>
+        <ul id="device-candidates" aria-labelledby="linux-device-source"></ul>
+      </section>
+    </section>
   </main>
 
-  <dialog id="toml-dialog" aria-labelledby="toml-preview-label">
-    <div class="toml-dialog-header">
+  <dialog class="config-dialog" id="device-import-dialog" aria-labelledby="device-import-title">
+    <div class="config-dialog-header">
+      <h2 id="device-import-title" data-device-label="device.import-output"></h2>
+    </div>
+    <p data-device-label="device.command-help"></p>
+    <pre class="standalone-code" id="device-command"><code>grep -E '^[INH]:' /proc/bus/input/devices</code></pre>
+    <div class="device-import">
+      <label for="device-output" data-device-label="device.output"></label>
+      <textarea id="device-output" class="config-textarea" rows="12" autofocus spellcheck="false" placeholder='I: Bus=0003 Vendor=046d Product=c547 Version=0111&#10;N: Name="USB Mouse"&#10;H: Handlers=mouse0 event3'></textarea>
+      <span id="device-import-status" class="hid-device-status" role="status"></span>
+    </div>
+    <div class="import-actions">
+      <button type="button" class="btn" id="cancel-device-import" data-device-label="device.cancel"></button>
+      <button type="button" class="btn btn-primary" id="apply-device-import" data-device-label="device.import"></button>
+    </div>
+  </dialog>
+
+  <dialog class="config-dialog" id="toml-dialog" aria-labelledby="toml-preview-label">
+    <div class="config-dialog-header">
       <div class="toml-dialog-title">
         <h2 id="toml-preview-label">TOML Preview</h2>
         <span id="toml-config-version"></span>
@@ -82,7 +135,7 @@
     <div class="editor-actions">
       <button class="btn btn-primary" id="btn-download">Download config</button>
     </div>
-    <textarea id="toml-preview" aria-labelledby="toml-preview-label" readonly spellcheck="false"></textarea>
+    <textarea class="config-textarea" id="toml-preview" aria-labelledby="toml-preview-label" readonly spellcheck="false"></textarea>
     <div class="next-steps" id="next-steps">
       <div class="next-steps-title" id="next-steps-title"></div>
       <ol class="next-steps-list" id="next-steps-list"></ol>
@@ -94,6 +147,9 @@
   <script src="js/i18n.js"></script>
   <script src="js/nav.js"></script>
   <script src="js/instant-scroll.js"></script>
+  <script src="js/content-page.js"></script>
+  <script src="js/icon-button.js"></script>
+  <script src="js/device-tools.js"></script>
   <script src="js/config-editor.js"></script>
   <script src="js/config-writer.js"></script>
   <script src="js/physics-engine.js"></script>

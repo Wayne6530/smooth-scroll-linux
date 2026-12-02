@@ -1,0 +1,2 @@
+device_filter_mode = 1
+device_filter_rules = [{ vendor_id = 0x046d }]

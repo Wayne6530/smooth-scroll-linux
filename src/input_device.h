@@ -6,6 +6,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <libevdev-1.0/libevdev/libevdev.h>
@@ -42,13 +43,30 @@ struct DeviceInfo
   [[nodiscard]] bool isVirtualDevice() const noexcept;
 };
 
-struct DeviceModel
+struct DeviceIds
 {
-  unsigned int vendor_id = 0;
-  unsigned int product_id = 0;
+  unsigned int vendor;
+  unsigned int product;
+};
 
-  [[nodiscard]] bool matches(const DeviceInfo& device) const noexcept;
-  [[nodiscard]] bool operator==(const DeviceModel& other) const noexcept;
+struct DeviceRule
+{
+  std::optional<DeviceIds> ids;
+  std::optional<std::string> name;
+};
+
+struct DeviceFilter
+{
+  enum class Mode
+  {
+    Deny = 0,
+    Allow = 1
+  };
+  Mode mode = Mode::Deny;
+  std::vector<DeviceRule> devices;
+
+  [[nodiscard]] bool excludes(std::optional<DeviceIds> ids, std::string_view name) const noexcept;
+  [[nodiscard]] bool excludes(const DeviceInfo& device) const noexcept;
 };
 
 class InputDeviceHandle
@@ -84,7 +102,6 @@ struct SessionDevices
 };
 
 [[nodiscard]] std::optional<InputDeviceHandle> openInputDevice(const std::string& path, bool log_errors = true);
-[[nodiscard]] bool isIgnoredDevice(const DeviceInfo& device, const std::vector<DeviceModel>& ignored_devices) noexcept;
 [[nodiscard]] constexpr bool isPointerButton(unsigned int code) noexcept
 {
   return code >= BTN_MOUSE && code <= BTN_TASK;

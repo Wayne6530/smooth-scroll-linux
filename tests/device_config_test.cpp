@@ -36,24 +36,21 @@ int main(int argc, char* argv[])
   Config config;
   assert(loadConfig(argv[1], config));
   assert(config.device_manager.debounce.count() == 750);
-  assert(config.device_manager.ignored_devices.size() == 2);
-
-  DeviceInfo device;
-  device.vendor_id = 0x046d;
-  device.product_id = 0xc547;
-  assert(isIgnoredDevice(device, config.device_manager.ignored_devices));
-
-  device.vendor_id = 0x1234;
-  assert(!isIgnoredDevice(device, config.device_manager.ignored_devices));
-  assert(!isIgnoredDevice(device, {}));
-
-  device.vendor_id = 0x5678;
-  device.product_id = 0xef01;
-  assert(isIgnoredDevice(device, config.device_manager.ignored_devices));
+  auto filter = config.device_manager.filter;
+  assert(filter.devices.size() == 3);
+  const DeviceIds zero{ 0, 0 };
+  assert(filter.excludes(zero, "Dell WMI hotkeys"));
+  assert(!filter.excludes(zero, "Intel HID events"));
+  assert(!filter.excludes(std::nullopt, "Dell WMI hotkeys"));
+  assert(filter.excludes(std::nullopt, "PC Speaker"));
+  DeviceInfo mouse;
+  mouse.vendor_id = 0x046d;
+  mouse.product_id = 0xc547;
+  assert(filter.excludes(mouse));
 
   Config empty_config;
   assert(loadConfig(argv[2], empty_config));
-  assert(empty_config.device_manager.ignored_devices.empty());
+  assert(!empty_config.device_manager.filter.excludes(mouse));
   assert(empty_config.session.profiles[0].smoother.auto_scroll_latch_on_release);
   assert(empty_config.session.profiles[0].smoother.auto_scroll_speed_exponent == 1.0);
 
@@ -92,7 +89,33 @@ int main(int argc, char* argv[])
   assert(fallback_config.device_manager.direct_mode_toggle_key == 0);
   assert(load_direct("direct_mode_toggle_key=768"));
   assert(fallback_config.device_manager.direct_mode_toggle_key == KEY_SCROLLLOCK);
-  unlink(temporary_path);
+  const std::string allow = "device_filter_mode=1\ndevice_filter_rules=";
+  for (const char* rules :
+       { "[]", "[{}]", "[1]", "[{name=''}]", "[{name=true}]", "[{vendor_id=0}]", "[{vendor_id=0,product_id=0.0}]",
+         "[{vendor_id=-1,product_id=0}]", "[{vendor_id=0,product_id=65536}]", "[{name='X',path='Y'}]" })
+    assert(!load_direct((allow + rules).c_str()));
+  assert(
+      load_direct("ignored_devices=[{vendor_id=0,product_id=0}]\n"
+                  "[device_filter]\nmode='allow'\ndevices=[{name='x'}]"));
+  assert(fallback_config.device_manager.filter.devices.empty());
+  assert(!fallback_config.device_manager.filter.excludes(zero, "Y"));
+  assert(!load_direct("device_filter_mode=1"));
+  assert(!load_direct("device_filter_rules=[{name='x'}]"));
+  assert(!load_direct("device_filter_mode=2\ndevice_filter_rules=[]"));
+  assert(!load_direct("device_filter_mode=0.0\ndevice_filter_rules=[]"));
+  assert(!load_direct("device_filter_mode='deny'\ndevice_filter_rules=[{name='x'}]"));
+  assert(!load_direct("device_filter_mode=1\ndevice_filter_mode=0\ndevice_filter_rules=[{name='x'}]"));
+  assert(load_direct((allow + "[{name='X',vendor_id=0,product_id=0},{vendor_id=0,product_id=0}]").c_str()));
+  assert(!fallback_config.device_manager.filter.excludes(zero, "Y"));
+  assert(fallback_config.device_manager.filter.excludes(std::nullopt, "X"));
+  assert(load_direct("device_filter_mode=0\ndevice_filter_rules=[]"));
+  assert(!fallback_config.device_manager.filter.excludes(zero, "X"));
+  assert(load_direct(""));
+  assert(!fallback_config.device_manager.filter.excludes(std::nullopt, "X"));
+  assert(unlink(temporary_path) == 0);
+  Config missing_config;
+  assert(loadConfig(temporary_path, missing_config));
+  assert(missing_config.device_manager.filter.devices.empty());
 
   Config invalid_config;
   assert(!loadConfig(argv[3], invalid_config));

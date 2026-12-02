@@ -42,9 +42,16 @@ Profiles.remove();
 assert.equal(Profiles.selected(), 1);
 assert.equal(Profiles.all().length, 3);
 ConfigWriter.init(ParamSchema);
-const toml = ConfigWriter.generateConfig(Profiles.config());
+const exported = Profiles.config();
+exported.globals.device_filter_mode = 1;
+exported.globals.device_filter_rules = [{vendorId:0, productId:0, name:'A "keyboard"'}];
+const toml = ConfigWriter.generateConfig(exported);
 assert.equal((toml.match(/^\[\[profiles\]\]$/gm) || []).length, 2);
-assert.equal((toml.match(/^ignored_devices =/gm) || []).length, 1);
+assert.equal((toml.match(/^device_filter_mode =/gm) || []).length, 1);
+assert.match(toml, /^device_filter_mode = 1$/m);
+assert.ok(toml.includes('vendor_id = 0x0000, product_id = 0x0000, name = "A \\"keyboard\\""'));
+assert.ok(toml.indexOf('# --- Device ---') < toml.indexOf('device_filter_mode') &&
+  toml.indexOf('device_filter_rules') < toml.indexOf('# --- Scroll ---'));
 const sections = toml.split(/^\[\[profiles\]\]$/m);
 assert.doesNotMatch(toml, /^id =/m);
 assert.match(sections[2], /^name = "An \\"independent\\" profile"$/m);

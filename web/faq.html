@@ -118,10 +118,10 @@ sudo ninja -C builddir install</code></pre>
           <h2 class="qa-question lang-block lang-en">What should I do if another input device interferes with Smooth Scroll?</h2>
           <h2 class="qa-question lang-block lang-zh">其他输入设备干扰 Smooth Scroll 时怎么办？</h2>
           <div class="qa-answer">
-            <p class="lang-block lang-en">Some USB receivers, controllers, tablets, and other devices present mouse- or keyboard-compatible interfaces. If connecting one makes Smooth Scroll pause, wait for mouse movement, select the wrong mouse, or react repeatedly to an unstable device, add that model to <strong>Ignored Device Models</strong> in the <a href="config.html">Web Configurator</a>.</p>
-            <p class="lang-block lang-zh">某些 USB 接收器、游戏控制器、数位板或其他设备会提供兼容鼠标或键盘的接口。如果接入这类设备后 Smooth Scroll 暂停工作、等待鼠标移动、选错鼠标，或因设备不稳定而反复受到干扰，请在<a href="config.html">网页配置工具</a>的<strong>忽略的设备型号</strong>中添加该设备。</p>
-            <p class="lang-block lang-en">Smooth Scroll will then leave every device with the same vendor and product ID alone. Keep the list empty unless a device actually causes a problem.</p>
-            <p class="lang-block lang-zh">添加后，Smooth Scroll 将忽略具有相同厂商和产品 ID 的所有设备。如果没有遇到这类问题，保持列表为空即可。</p>
+            <p class="lang-block lang-en">Some USB receivers, controllers, tablets, and other devices present mouse- or keyboard-compatible interfaces. If connecting one makes Smooth Scroll pause, wait for mouse movement, select the wrong mouse, or react repeatedly to an unstable device, select <strong>Deny</strong> and add the device in the <a href="config.html#device">Web Configurator</a>.</p>
+            <p class="lang-block lang-zh">某些 USB 接收器、游戏控制器、数位板或其他设备会提供兼容鼠标或键盘的接口。如果接入这类设备后 Smooth Scroll 暂停工作、等待鼠标移动、选错鼠标，或因设备不稳定而反复受到干扰，请在<a href="config.html#device">网页配置工具</a>中选择<strong>排除</strong>，然后添加该设备。</p>
+            <p class="lang-block lang-en">Match by exact Linux input name, vendor/product IDs, or both. Leave the exclusion list empty to discover all compatible devices.</p>
+            <p class="lang-block lang-zh">可以按 Linux 输入节点完整名称、厂商和产品 ID，或两者组合匹配。排除列表留空时会自动发现所有兼容设备。</p>
           </div>
         </article>
       </section>

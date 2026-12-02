@@ -74,14 +74,18 @@ bool DeviceInfo::isVirtualDevice() const noexcept
   return name == kVirtualDeviceName;
 }
 
-bool DeviceModel::matches(const DeviceInfo& device) const noexcept
+bool DeviceFilter::excludes(std::optional<DeviceIds> ids, std::string_view name) const noexcept
 {
-  return vendor_id == device.vendor_id && product_id == device.product_id;
+  const bool matched = std::any_of(devices.begin(), devices.end(), [&](const DeviceRule& rule) {
+    return (!rule.ids || (ids && rule.ids->vendor == ids->vendor && rule.ids->product == ids->product)) &&
+           (!rule.name || *rule.name == name);
+  });
+  return mode == Mode::Allow ? !matched : matched;
 }
 
-bool DeviceModel::operator==(const DeviceModel& other) const noexcept
+bool DeviceFilter::excludes(const DeviceInfo& device) const noexcept
 {
-  return vendor_id == other.vendor_id && product_id == other.product_id;
+  return excludes(DeviceIds{ device.vendor_id, device.product_id }, device.name);
 }
 
 InputDeviceHandle::InputDeviceHandle(int fd, libevdev* evdev, DeviceInfo info) noexcept
@@ -189,12 +193,6 @@ std::optional<InputDeviceHandle> openInputDevice(const std::string& path, bool l
   }
 
   return InputDeviceHandle{ fd, evdev, std::move(info) };
-}
-
-bool isIgnoredDevice(const DeviceInfo& device, const std::vector<DeviceModel>& ignored_devices) noexcept
-{
-  return std::any_of(ignored_devices.begin(), ignored_devices.end(),
-                     [&](const DeviceModel& ignored) { return ignored.matches(device); });
 }
 
 }  // namespace smooth_scroll

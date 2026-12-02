@@ -3,11 +3,14 @@
 
 #include "config_writer.h"
 
+#include <cstdint>
+#include <string>
+#include <toml++/toml.hpp>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QStringList>
-#include <toml++/toml.hpp>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -76,6 +79,37 @@ bool readSourceFile(const QString& path, qint64 requiredOwner, QByteArray* conte
   return true;
 }
 
+std::string deviceFilterError(const toml::table& root)
+{
+  if (!root.contains("device_filter_mode") && !root.contains("device_filter_rules"))
+    return {};
+  const auto mode = root["device_filter_mode"].value_exact<std::int64_t>();
+  const auto* rules = root["device_filter_rules"].as_array();
+  if ((mode != 0 && mode != 1) || !rules)
+    return "Set device_filter_mode to 0 (deny) or 1 (allow) and supply a device_filter_rules array";
+  if (mode == 1 && rules->empty())
+    return "Allow mode requires at least one rule in device_filter_rules";
+
+  for (std::size_t i = 0; i < rules->size(); ++i)
+  {
+    const auto* rule = (*rules)[i].as_table();
+    if (rule)
+    {
+      const auto name = (*rule)["name"].value<std::string>();
+      const auto vendor = (*rule)["vendor_id"].value_exact<std::int64_t>();
+      const auto product = (*rule)["product_id"].value_exact<std::int64_t>();
+      const bool hasIds = rule->contains("vendor_id") || rule->contains("product_id");
+      const bool validIds = vendor && product && *vendor >= 0 && *vendor <= 0xffff && *product >= 0 && *product <= 0xffff;
+      const std::size_t expected = (name ? 1 : 0) + (hasIds ? 2 : 0);
+      if (expected && rule->size() == expected && (!name || !name->empty()) && (!hasIds || validIds))
+        continue;
+    }
+    return "Invalid device_filter_rules[" + std::to_string(i) +
+           "]: use a nonempty name, a 16-bit vendor_id/product_id pair, or both";
+  }
+  return {};
+}
+
 bool validateConfig(const QByteArray& content, QString* error)
 {
   const QString text = QString::fromUtf8(content);
@@ -89,6 +123,13 @@ bool validateConfig(const QByteArray& content, QString* error)
   try
   {
     const toml::table table = toml::parse(std::string_view(content.constData(), content.size()));
+    const auto filterError = deviceFilterError(table);
+    if (!filterError.empty())
+    {
+      if (error)
+        *error = errorText(QString::fromStdString(filterError));
+      return false;
+    }
     if (!table.contains("device_event_debounce_milliseconds"))
     {
       if (error)

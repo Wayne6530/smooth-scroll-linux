@@ -38,6 +38,7 @@ struct Field
   FieldMeta meta;
   QVariant value;
   int line = -1;
+  int continuationLines = 0;
   int valueStart = 0;
   int valueLength = 0;
   int profile = -1;
@@ -93,5 +94,7 @@ QString localizedLabel(const FieldMeta& meta, bool chinese = preferChineseLabels
 QString localizedDescription(const FieldMeta& meta, bool chinese = preferChineseLabels());
 QString defaultConfigResourcePath();
 QString displayValue(const Field& field);
+bool isDeviceRuleArray(const QString& text);
+QString deviceFilterTextError(const QString& text);
 
 }  // namespace SmoothScrollSettings

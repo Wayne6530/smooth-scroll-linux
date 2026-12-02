@@ -54,3 +54,14 @@ assert.equal(elements.get('btn-preview').disabled, true);
 assert.equal(graphUpdates.at(-1).valid, true);
 assert.equal(graphUpdates.at(-1).values.wheel_passthrough, true);
 console.log('Active-profile simulation remains independent of whole-config export errors.');
+
+vm.runInContext("Profiles.select(0); change({ ...Profiles.values(), min_deceleration: 1420, device_filter_mode: 1, device_filter_rules: [] });", context);
+assert.equal(elements.get('btn-preview').disabled, true);
+assert.equal(graphUpdates.at(-1).valid, true);
+assert.match(elements.get('export-error-details').textContent, /^Device settings — Device filter rules:/);
+assert.doesNotMatch(elements.get('export-error-details').textContent, /Profile/);
+
+vm.runInContext('Profiles.select(1)', context);
+const deviceIssues = vm.runInContext(
+  'ConfigWriter.validateProfile(Profiles.values(), Profiles.selected(), {includeDeviceSettings: true})', context);
+assert.ok(deviceIssues.some(issue => issue.profileId === null && issue.keys.includes('device_filter_rules')));

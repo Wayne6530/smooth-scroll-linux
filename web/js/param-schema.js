@@ -6,7 +6,7 @@
 // eslint-disable-next-line no-unused-vars
 const ParamSchema = (() => {
 
-  const CONFIG_VERSION = 11;
+  const CONFIG_VERSION = 12;
 
   const BUTTON_CODES = {
     0: 'DISABLED',
@@ -180,17 +180,6 @@ const ParamSchema = (() => {
       group: 'device',
     },
     {
-      key: 'ignored_devices',
-      value: [],
-      defaultValue: [],
-      'label-en': 'Ignored Device Models',
-      'label-zh': '忽略的设备型号',
-      'desc-en': 'Select unrelated or unstable HID device models to exclude by vendor/product ID. Empty means every compatible mouse and keyboard is discovered automatically. Browser security may hide standard-only devices.',
-      'desc-zh': '按厂商/产品 ID 选择需要排除的无关或不稳定 HID 设备型号。为空时自动发现所有兼容鼠标和键盘。受浏览器安全限制，只有标准接口的设备可能不会显示。',
-      type: 'hid-device-list',
-      group: 'device',
-    },
-    {
       key: 'direct_mode_toggle_key',
       value: 70,
       defaultValue: 70,
@@ -210,6 +199,38 @@ const ParamSchema = (() => {
         en: { 0: 'Disabled', 70: 'Scroll Lock', 119: 'Pause/Break' },
         zh: { 0: '禁用', 70: 'Scroll Lock', 119: 'Pause/Break' },
       },
+    },
+    {
+      key: 'device_filter_mode',
+      value: 0,
+      defaultValue: 0,
+      'label-en': 'Device filter mode',
+      'label-zh': '设备过滤模式',
+      'desc-en': 'Use allow to select matching devices or deny to exclude them. The default deny mode with an empty list discovers all compatible devices.',
+      'desc-zh': 'allow 仅允许匹配的设备，deny 排除匹配的设备。默认使用 deny 和空列表，自动发现所有兼容设备。',
+      type: 'int',
+      min: 0,
+      max: 1,
+      step: 1,
+      group: 'device',
+      enum: [0, 1],
+      'enum-labels-en': '0=Deny|1=Allow',
+      'enum-labels-zh': '0=排除|1=允许',
+      enumLabels: {
+        en: { 0: 'Deny', 1: 'Allow' },
+        zh: { 0: '排除', 1: '允许' },
+      },
+    },
+    {
+      key: 'device_filter_rules',
+      value: [],
+      defaultValue: [],
+      'label-en': 'Device filter rules',
+      'label-zh': '设备过滤规则',
+      'desc-en': 'Allow mode requires at least one rule. Match by vendor/product ID pair, exact Linux input name, or both. Include the shortcut keyboard when using allow. Use Add device rules in the Web Configurator to choose devices.',
+      'desc-zh': 'allow 模式至少需要一条规则。按厂商和产品 ID 对、Linux 输入节点完整名称或两者组合匹配。使用 allow 时请包含提供快捷键的键盘。可在网页配置器的“添加设备规则”中选择设备。',
+      type: 'device-rule-list',
+      group: 'device',
     },
     {
       key: 'wheel_passthrough', value: false, defaultValue: false,

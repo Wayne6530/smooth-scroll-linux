@@ -110,6 +110,16 @@ int main(int argc, char** argv)
                        &errors);
   check(exitCode != 0, "malformed TOML is rejected");
 
+  const QByteArray header = "# @config_version: 12\ndevice_event_debounce_milliseconds = 4\n";
+  const QByteArray original = readFile(target);
+  for (const QByteArray& options : {QByteArray("device_filter_mode=1\ndevice_filter_rules=[]"),
+                                    QByteArray("device_filter_mode=0\ndevice_filter_rules=[{vendor_id=0}]")})
+  {
+    const auto source = writeSource(directory.filePath(QStringLiteral("filter.toml")), header + options);
+    check(runHelper(helper, {QStringLiteral("write"), source, QStringLiteral("--target"), target}) != 0,
+          "the helper rejects invalid filter configurations");
+    check(readFile(target) == original, "a rejected filter leaves the previous configuration intact");
+  }
   const QString symlinkSource = directory.filePath(QStringLiteral("symlink.toml"));
   std::error_code symlinkError;
   std::filesystem::create_symlink(std::filesystem::path(validSource.toStdString()),

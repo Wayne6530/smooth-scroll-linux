@@ -31,8 +31,8 @@ const ContentPage = (() => {
     });
   }
 
-  function initCopyButtons() {
-    document.querySelectorAll('.doc-page pre').forEach(pre => {
+  function initCopyButtons(selector = '.doc-page pre') {
+    document.querySelectorAll(selector).forEach(pre => {
       if (pre.closest('.code-block')) return;
 
       const wrapper = document.createElement('div');
@@ -56,7 +56,7 @@ const ContentPage = (() => {
           textarea.setAttribute('readonly', '');
           textarea.style.position = 'fixed';
           textarea.style.opacity = '0';
-          document.body.appendChild(textarea);
+          (btn.closest('dialog') || document.body).appendChild(textarea);
           textarea.select();
           document.execCommand('copy');
           textarea.remove();
@@ -90,5 +90,5 @@ const ContentPage = (() => {
     });
   }
 
-  return { init, renderLangBlocks };
+  return { init, renderLangBlocks, initCopyButtons, updateCopyButtons };
 })();

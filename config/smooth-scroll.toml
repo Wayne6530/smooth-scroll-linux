@@ -1,7 +1,7 @@
 # Smooth Scroll for Linux - Configuration File
 # https://github.com/Wayne6530/smooth-scroll-linux
 
-# @config_version: 11
+# @config_version: 12
 
 ## Reference: Button Codes
 # DISABLED    0
@@ -59,17 +59,6 @@
 # @group: device
 device_event_debounce_milliseconds = 500
 
-# @label-en: Ignored Device Models
-# @label-zh: 忽略的设备型号
-# @desc-en: Exact vendor/product model IDs excluded from mouse and keyboard discovery. Empty keeps automatic discovery enabled for every compatible device.
-# @desc-zh: 从鼠标和键盘发现中排除的精确厂商/产品型号 ID。为空时自动发现所有兼容设备。
-# @type: hid-device-list
-# @group: device
-ignored_devices = []
-# Example: ignored_devices = [
-#   { vendor_id = 0x046d, product_id = 0xc547 },
-# ]
-
 # @label-en: Direct mode toggle key
 # @label-zh: 直连模式切换键
 # @desc-en: In direct mode, mouse input goes directly to the system, avoiding daemon forwarding latency. Release the mouse buttons before pressing the toggle key.
@@ -83,6 +72,33 @@ ignored_devices = []
 # @enum-labels-en: 0=Disabled|70=Scroll Lock|119=Pause/Break
 # @enum-labels-zh: 0=禁用|70=Scroll Lock|119=Pause/Break
 direct_mode_toggle_key = 70
+
+# @label-en: Device filter mode
+# @label-zh: 设备过滤模式
+# @desc-en: Use allow to select matching devices or deny to exclude them. The default deny mode with an empty list discovers all compatible devices.
+# @desc-zh: allow 仅允许匹配的设备，deny 排除匹配的设备。默认使用 deny 和空列表，自动发现所有兼容设备。
+# @type: int
+# @min: 0
+# @max: 1
+# @step: 1
+# @group: device
+# @enum: 0|1
+# @enum-labels-en: 0=Deny|1=Allow
+# @enum-labels-zh: 0=排除|1=允许
+device_filter_mode = 0
+
+# @label-en: Device filter rules
+# @label-zh: 设备过滤规则
+# @desc-en: Allow mode requires at least one rule. Match by vendor/product ID pair, exact Linux input name, or both. Include the shortcut keyboard when using allow. Use Add device rules in the Web Configurator to choose devices.
+# @desc-zh: allow 模式至少需要一条规则。按厂商和产品 ID 对、Linux 输入节点完整名称或两者组合匹配。使用 allow 时请包含提供快捷键的键盘。可在网页配置器的“添加设备规则”中选择设备。
+# @type: device-rule-list
+# @group: device
+device_filter_rules = [
+# Uncomment the rules you need. / 按需取消下方规则的注释。
+#   { vendor_id = 0x046d, product_id = 0xc547 },
+#   { name = "Example Keyboard" },
+#   { vendor_id = 0x0000, product_id = 0x0000, name = "Dell WMI hotkeys" },
+]
 
 # --- Scroll ---
 

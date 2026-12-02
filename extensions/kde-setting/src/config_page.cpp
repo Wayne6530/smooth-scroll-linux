@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPoint>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
@@ -145,19 +146,6 @@ QString displayArray(const QVariantList& values)
   QStringList parts;
   for (const QVariant& value : values)
     parts.push_back(QString::number(value.toInt()));
-  return parts.join(QStringLiteral(", "));
-}
-
-QString displayDevices(const QVariantList& values)
-{
-  QStringList parts;
-  for (const QVariant& value : values)
-  {
-    const QVariantMap device = value.toMap();
-    parts.push_back(QStringLiteral("0x%1:0x%2")
-                        .arg(device.value(QStringLiteral("vendor_id")).toUInt(), 4, 16, QLatin1Char('0'))
-                        .arg(device.value(QStringLiteral("product_id")).toUInt(), 4, 16, QLatin1Char('0')));
-  }
   return parts.join(QStringLiteral(", "));
 }
 
@@ -1107,16 +1095,26 @@ QWidget* ConfigPage::createEditor(const Field& field, int fieldIndex)
     return editor;
   }
 
+  if (meta.type == QStringLiteral("device-rule-list"))
+  {
+    auto* editor = new QPlainTextEdit(this);
+    editor->setTabChangesFocus(true);
+    editor->setFixedHeight(editor->fontMetrics().lineSpacing() * 4 + 12);
+    editor->setPlaceholderText(QStringLiteral("[{ vendor_id = 0x046d, product_id = 0xc547 }, { name = \"Example Keyboard\" }]"));
+    connect(editor, &QPlainTextEdit::textChanged, this, [this, fieldIndex, editor] {
+      if (!m_loading && m_document.setValue(fieldIndex, editor->toPlainText()))
+      {
+        setStatus(i18nd("smooth-scroll-settings", "Changes are not applied yet."), false);
+        emit dirtyChanged(true);
+      }
+    });
+    return editor;
+  }
+
   auto* editor = new QLineEdit(this);
   editor->setProperty("fieldIndex", fieldIndex);
   editor->setProperty("fieldType", meta.type);
-  if (meta.type == QStringLiteral("hid-device-list"))
-  {
-    editor->setPlaceholderText(QStringLiteral("0x046d:0xc52b, 0x05ac:0x0250"));
-    editor->setToolTip(i18nd("smooth-scroll-settings",
-                             "One vendor:product pair per device, separated by commas."));
-  }
-  else if (meta.type == QStringLiteral("int-array"))
+  if (meta.type == QStringLiteral("int-array"))
   {
     editor->setPlaceholderText(QStringLiteral("0, 1, 2"));
   }
@@ -1428,6 +1426,11 @@ bool ConfigPage::editorValue(int fieldIndex, QVariant* value) const
     return true;
   }
 
+  if (meta.type == QStringLiteral("device-rule-list"))
+  {
+    *value = static_cast<QPlainTextEdit*>(editor)->toPlainText();
+    return isDeviceRuleArray(value->toString());
+  }
   auto* line = static_cast<QLineEdit*>(editor);
   const QString text = line->text().trimmed();
   if (meta.type == QStringLiteral("string"))
@@ -1451,37 +1454,6 @@ bool ConfigPage::editorValue(int fieldIndex, QVariant* value) const
       }
     }
     *value = values;
-    return true;
-  }
-  if (meta.type == QStringLiteral("hid-device-list"))
-  {
-    QVariantList devices;
-    if (!text.isEmpty())
-    {
-      const QRegularExpression entryPattern(QStringLiteral(
-          "^\\s*(0[xX][0-9a-fA-F]+|[0-9]+)\\s*[:/]\\s*(0[xX][0-9a-fA-F]+|[0-9]+)\\s*$"));
-      for (const QString& part : text.split(',', Qt::SkipEmptyParts))
-      {
-        const QRegularExpressionMatch match = entryPattern.match(part);
-        if (!match.hasMatch())
-          return false;
-        bool vendorOk = false;
-        bool productOk = false;
-        const QString vendorText = match.captured(1);
-        const QString productText = match.captured(2);
-        const uint vendor = vendorText.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)
-                                ? vendorText.mid(2).toUInt(&vendorOk, 16)
-                                : vendorText.toUInt(&vendorOk, 10);
-        const uint product = productText.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)
-                                 ? productText.mid(2).toUInt(&productOk, 16)
-                                 : productText.toUInt(&productOk, 10);
-        if (!vendorOk || !productOk || vendor > 0xffff || product > 0xffff)
-          return false;
-        devices.push_back(QVariantMap{{QStringLiteral("vendor_id"), vendor},
-                                      {QStringLiteral("product_id"), product}});
-      }
-    }
-    *value = devices;
     return true;
   }
   return false;
@@ -1527,6 +1499,11 @@ void ConfigPage::applyDocumentToEditors()
       if (index >= 0)
         combo->setCurrentIndex(index);
     }
+    else if (type == QStringLiteral("device-rule-list"))
+    {
+      QSignalBlocker blocker(editor);
+      static_cast<QPlainTextEdit*>(editor)->setPlainText(value.toString());
+    }
     else if (isKeyboardKeyField(field.meta.key))
     {
       auto* keyEditor = qobject_cast<KeyBindingEdit*>(editor);
@@ -1542,8 +1519,6 @@ void ConfigPage::applyDocumentToEditors()
       QSignalBlocker blocker(editor);
       if (type == QStringLiteral("int-array"))
         line->setText(displayArray(value.toList()));
-      else if (type == QStringLiteral("hid-device-list"))
-        line->setText(displayDevices(value.toList()));
       else
         line->setText(value.toString());
       line->setProperty("invalid", false);
@@ -1671,6 +1646,13 @@ bool ConfigPage::validateEditors(QString* error) const
                        localizedLabel(m_document.fields().at(entry.fieldIndex).meta));
       return false;
     }
+  }
+  const QString issue = deviceFilterTextError(m_document.serialize());
+  if (!issue.isEmpty())
+  {
+    if (error)
+      *error = issue;
+    return false;
   }
   return true;
 }

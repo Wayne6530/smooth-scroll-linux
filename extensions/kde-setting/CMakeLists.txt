@@ -60,6 +60,7 @@ target_include_directories(smooth_scroll_settings PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../../include
 )
 target_link_libraries(smooth_scroll_settings
+  PRIVATE tomlplusplus::tomlplusplus
   PUBLIC
     Qt6::Core
     Qt6::Gui

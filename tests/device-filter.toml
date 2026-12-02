@@ -1,0 +1,7 @@
+device_event_debounce_milliseconds = 750
+device_filter_mode = 0
+device_filter_rules = [
+  { vendor_id = 0x0000, product_id = 0x0000, name = "Dell WMI hotkeys" },
+  { vendor_id = 0x046d, product_id = 0xc547 },
+  { name = "PC Speaker" },
+]

@@ -183,8 +183,7 @@ const ConfigEditor = (() => {
     const controlWrap = document.createElement('div');
     controlWrap.className = 'param-control';
 
-    const control = createControl(param);
-    controlWrap.appendChild(control);
+    controlWrap.appendChild(createControl(param));
 
     // Unit suffix
     if (param.unit) {
@@ -225,7 +224,6 @@ const ConfigEditor = (() => {
   }
 
   function createControl(param) {
-    if (param.type === 'hid-device-list') return createHidDeviceControl(param);
     if (param.commented) return createCommentedControl(param);
 
     switch (param.type) {
@@ -235,6 +233,7 @@ const ConfigEditor = (() => {
         return createNumberControl(param);
       case 'float': return createNumberControl(param);
       case 'string': return createStringControl(param);
+      case 'device-rule-list': return createDeviceRulesControl(param);
       case 'int-array':
         if (param.codeMap === 'key' && param.presets) return createKeySelectorControl(param);
         return createIntArrayControl(param);
@@ -261,27 +260,37 @@ const ConfigEditor = (() => {
     return input;
   }
 
-  function createHidDeviceControl(param) {
+  function createDeviceRulesControl(param) {
     const container = document.createElement('div');
     container.className = 'hid-device-picker';
-    container.id = 'param-' + param.key;
-    container.dataset.key = param.key;
-
     const list = document.createElement('div');
     list.className = 'hid-device-list';
 
-    const addButton = document.createElement('button');
-    addButton.type = 'button';
-    addButton.className = 'key-add-btn device-add-btn';
-    addButton.textContent = I18n.t('device.add');
-    addButton.title = I18n.t('device.select-ignore');
-    addButton.setAttribute('aria-label', I18n.t('device.select-ignore'));
+    const getValue = () => currentValues[param.key] || [];
+    function save(devices) {
+      currentValues[param.key] = devices;
+      fireChange(param.key);
+    }
+    function addRule(rule) {
+      save([...getValue(), rule]);
+      renderList();
+    }
 
-    const status = document.createElement('span');
-    status.className = 'hid-device-status';
-    status.textContent = 'hid' in navigator ? '' : I18n.t('device.webhid-unsupported');
-
-    const getValue = () => Array.isArray(currentValues[param.key]) ? currentValues[param.key] : [];
+    const toolbar = document.createElement('div');
+    toolbar.className = 'device-rules-toolbar';
+    const summary = document.createElement('span');
+    summary.setAttribute('role', 'status');
+    const merge = document.createElement('button');
+    merge.type = 'button';
+    merge.className = 'btn';
+    merge.textContent = I18n.t('device.merge');
+    toolbar.append(summary, merge);
+    merge.addEventListener('click', () => {
+      save(DeviceTools.mergeRules(getValue()));
+      renderList();
+      list.querySelector('button')?.focus();
+    });
+    DeviceTools.setAddRule(addRule);
 
     function roleLabel(roles) {
       if (roles.includes('mouse') && roles.includes('keyboard')) return I18n.t('device.role-composite');
@@ -293,119 +302,33 @@ const ConfigEditor = (() => {
     function renderList() {
       list.innerHTML = '';
       const devices = getValue();
+      const redundant = devices.length - DeviceTools.mergeRules(devices).length;
+      summary.textContent = I18n.t('device.rule-count')
+        .replace('{total}', devices.length).replace('{redundant}', redundant);
+      merge.disabled = redundant === 0;
 
-      for (const device of devices) {
+      for (const [index, device] of devices.entries()) {
         const row = document.createElement('div');
-        row.className = 'key-chip custom selected hid-device-row';
+        row.className = 'hid-device-row';
 
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'key-chip-remove';
-        remove.textContent = '×';
-        remove.title = I18n.t('device.remove-ignore');
-        remove.setAttribute('aria-label', I18n.t('device.remove-ignore'));
-        remove.addEventListener('click', () => {
-          const remaining = getValue().filter(item =>
-            item.vendorId !== device.vendorId || item.productId !== device.productId);
-          currentValues[param.key] = remaining.length > 0 ? remaining : undefined;
+        const identity = DeviceTools.ruleIdentity(device);
+        if (device.fromWebHid) identity.title = [device.productName, roleLabel(device.roles || [])].filter(Boolean).join(' · ');
+        const remove = iconButton('×', I18n.t('device.remove') + ' ' + identity.textContent, () => {
+          save(getValue().filter((_, i) => i !== index));
           renderList();
-          fireChange(param.key);
+          const remaining = list.querySelectorAll('button');
+          const next = remaining[Math.min(index, remaining.length - 1)] || document.querySelector('#device-rule-form [name="vendorId"]');
+          next.focus();
         });
-
-        const identity = document.createElement('span');
-        identity.className = 'hid-device-identity';
-
-        const name = document.createElement('span');
-        name.className = 'hid-device-name';
-        name.textContent = device.productName || I18n.t('device.unnamed');
-
-        const details = document.createElement('span');
-        details.className = 'hid-device-details';
-        details.textContent = `${roleLabel(device.roles || [])} · ${formatHidId(device.vendorId)}:${formatHidId(device.productId)}`;
-
-        identity.append(name, details);
-        row.title = `${name.textContent} · ${details.textContent}`;
-        row.append(identity, remove);
+        row.append(remove, identity);
         list.appendChild(row);
       }
     }
 
-    addButton.addEventListener('click', async () => {
-      if (!('hid' in navigator)) {
-        status.textContent = I18n.t('device.webhid-unsupported');
-        return;
-      }
-
-      try {
-        const selected = await navigator.hid.requestDevice({
-          // An empty filter list includes every WebHID-visible interface. This
-          // is important for gaming mice whose configurable interface uses a
-          // vendor-defined collection rather than the protected mouse report.
-          filters: [],
-        });
-        if (selected.length === 0) {
-          status.textContent = '';
-          return;
-        }
-
-        const devices = getValue().map(device => ({ ...device, roles: [...(device.roles || [])] }));
-        for (const hidDevice of selected) {
-          const roles = hidDeviceRoles(hidDevice);
-          const existing = devices.find(device =>
-            device.vendorId === hidDevice.vendorId && device.productId === hidDevice.productId);
-          if (existing) {
-            existing.roles = Array.from(new Set([...existing.roles, ...roles]));
-            if (!existing.productName && hidDevice.productName) existing.productName = hidDevice.productName;
-          } else {
-            devices.push({
-              vendorId: hidDevice.vendorId,
-              productId: hidDevice.productId,
-              productName: hidDevice.productName || '',
-              roles,
-            });
-          }
-        }
-        devices.sort((lhs, rhs) =>
-          (lhs.productName || '').localeCompare(rhs.productName || '') ||
-          lhs.vendorId - rhs.vendorId || lhs.productId - rhs.productId);
-        currentValues[param.key] = devices;
-        status.textContent = '';
-        renderList();
-        fireChange(param.key);
-      } catch (error) {
-        status.textContent = error.name === 'NotFoundError'
-          ? ''
-          : I18n.t('device.selection-failed');
-      }
-    });
-
-    if (!('hid' in navigator)) {
-      addButton.disabled = true;
-    }
-
-    status.setAttribute('role', 'status');
-    container.append(list, addButton, status);
+    container.id = 'param-' + param.key;
+    container.append(toolbar, list);
     renderList();
     return container;
-  }
-
-  function hidDeviceRoles(device) {
-    const roles = new Set();
-    const visit = (collections) => {
-      for (const collection of collections || []) {
-        if (collection.usagePage === 0x01 && collection.usage === 0x02) roles.add('mouse');
-        if (collection.usagePage === 0x01 && (collection.usage === 0x06 || collection.usage === 0x07)) {
-          roles.add('keyboard');
-        }
-        visit(collection.children);
-      }
-    };
-    visit(device.collections);
-    return Array.from(roles);
-  }
-
-  function formatHidId(value) {
-    return Number(value).toString(16).padStart(4, '0').toUpperCase();
   }
 
   function createBoolControl(param) {
@@ -780,7 +703,8 @@ const ConfigEditor = (() => {
     document.querySelectorAll('.param-row.has-warning').forEach(el => el.classList.remove('has-warning'));
 
     const id = typeof Profiles !== 'undefined' && Profiles.ready() ? Profiles.selected() : 0;
-    for (const issue of ConfigWriter.validateProfile(getValues(), id)) {
+    const includeDeviceSettings = ProfileUI.isDeviceSelected();
+    for (const issue of ConfigWriter.validateProfile(getValues(), id, {includeDeviceSettings})) {
       for (const key of issue.keys) {
         const row = document.querySelector(`.param-row[data-key="${key}"]`);
         if (!row) continue;

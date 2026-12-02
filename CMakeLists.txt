@@ -124,9 +124,9 @@ if(BUILD_TESTING)
   add_test(
     NAME device-config-test
     COMMAND device-config-test
-      ${CMAKE_SOURCE_DIR}/tests/ignored-device-models.toml
-      ${CMAKE_SOURCE_DIR}/tests/empty-ignored-devices.toml
-      ${CMAKE_SOURCE_DIR}/tests/invalid-ignored-device.toml
+      ${CMAKE_SOURCE_DIR}/tests/device-filter.toml
+      ${CMAKE_SOURCE_DIR}/tests/automatic-discovery.toml
+      ${CMAKE_SOURCE_DIR}/tests/invalid-device-filter.toml
   )
 
 

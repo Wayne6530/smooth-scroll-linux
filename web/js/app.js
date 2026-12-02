@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   ConfigWriter.init(schema);
+  DeviceTools.init();
 
   const onParamChange = (values, changedKey, editorState) => {
     if (Profiles.ready()) {
@@ -21,7 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (typeof Visualization !== 'undefined') {
       const id = Profiles.ready() ? Profiles.selected() : 0;
-      const valid = ConfigWriter.validateProfile(values, id).length === 0;
+      const valid = !ConfigWriter.validateProfile(values, id).some(issue => issue.profileId === id);
       Visualization.update(values, valid);
     }
   };
@@ -111,7 +112,8 @@ function updateTomlPreview(values) {
     document.getElementById('export-error-details').textContent = issues.map(issue => {
       const labels = issue.keys.map(key => I18n.label(ParamSchema.params.find(param => param.key === key))).join(' / ');
       const reason = I18n.t('validation.' + issue.kind);
-      return `Profile ${issue.profileId} — ${labels}: ${reason}`;
+      const scope = issue.profileId === null ? I18n.t('validation.device-settings') : `Profile ${issue.profileId}`;
+      return `${scope} — ${labels}: ${reason}`;
     }).join('\n');
   }
   if (preview) {
@@ -128,6 +130,7 @@ function updateLangToggle() {
 }
 
 function renderConfigPageLabels() {
+  DeviceTools.renderLabels();
   document.getElementById('toml-config-version').textContent = `Config v${ParamSchema.CONFIG_VERSION}`;
   const labels = [
     ['btn-download', 'btn.download'],

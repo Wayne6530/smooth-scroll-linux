@@ -57,6 +57,15 @@ int main(int argc, char** argv)
   check(document.profiles().first().name == QStringLiteral("Compatibility"), "the profile name is parsed");
   check(document.metadataFor(QStringLiteral("damping")) != nullptr, "damping metadata exists");
 
+  const QString legacyText = QStringLiteral("# @config_version: 11\n# @label-en: Ignored devices\n"
+                                            "# @type: hid-device-list\n# @group: device\n"
+                                            "ignored_devices = [{vendor_id=1, product_id=2}]\n"
+                                            "# @label-en: Damping\n# @type: float\n# @group: scroll\ndamping = 4.0\n");
+  ConfigDocument legacy;
+  check(legacy.loadText(legacyText, &error), "a configuration with a retired device list loads");
+  check(legacy.fieldsInGroup(QStringLiteral("device")).isEmpty(), "the retired list has no editable control");
+  check(legacy.serialize() == legacyText, "the retired list is preserved verbatim");
+
   const auto damping = document.metadataFor(QStringLiteral("damping"));
   check(damping && damping->type == QStringLiteral("float"), "damping is a float");
   check(damping && damping->hasRange, "damping has a range");

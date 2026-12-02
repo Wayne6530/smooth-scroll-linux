@@ -32,7 +32,9 @@ const Visualization = (() => {
   }
 
   function run() {
-    document.getElementById('viz-panel').classList.toggle('invalid', !currentValid);
+    const panel = document.getElementById('viz-panel');
+    if (panel.hidden) return;
+    panel.classList.toggle('invalid', !currentValid);
     const error = document.getElementById('simulation-error');
     error.hidden = currentValid;
     error.textContent = I18n.t('simulation.invalid');

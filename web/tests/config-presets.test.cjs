@@ -53,11 +53,14 @@ for (const preset of ConfigPresets.items) {
   const config = ConfigPresets.values(preset.id);
   assert.equal(config.profiles.length, 2);
   assert.equal(config.profiles[1].values.wheel_passthrough, true);
-  assert.ok('ignored_devices' in config.globals);
-  for (const profile of config.profiles) assert.equal('ignored_devices' in profile.values, false);
+  for (const key of ['device_filter_mode', 'device_filter_rules']) {
+    assert.ok(key in config.globals);
+    for (const profile of config.profiles) assert.equal(key in profile.values, false);
+  }
   const toml = ConfigWriter.generateConfig(config);
   assert.equal((toml.match(/^\[\[profiles\]\]$/gm) || []).length, 1);
-  assert.equal((toml.match(/^ignored_devices =/gm) || []).length, 1);
+  assert.match(toml, /^device_filter_mode = 0$/m);
+  assert.match(toml, /^device_filter_rules = \[\]$/m);
   assert.match(toml.split(/^\[\[profiles\]\]$/m)[1], /^wheel_passthrough = true$/m);
 }
 Profiles.init(ConfigPresets.values('responsive'));

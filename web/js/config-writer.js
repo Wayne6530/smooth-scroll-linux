@@ -36,7 +36,6 @@ const ConfigWriter = (() => {
       const groupParams = groups.get(groupName);
       for (const param of groupParams) {
         if (param.uiOnly) continue;
-
         // Write metadata comments
         const metaKeys = ['label-en', 'label-zh', 'desc-en', 'desc-zh', 'type', 'min', 'max', 'step', 'group', 'unit', 'enum', 'enum-labels-en', 'enum-labels-zh', 'depends-on', 'disabled-when'];
         for (const mk of metaKeys) {
@@ -96,28 +95,32 @@ const ConfigWriter = (() => {
   }
 
   // Shared by field hints, the preview gate, and TOML generation.
-  function validateProfile(input, id = 0) {
+  function validateProfile(input, id = 0, {includeDeviceSettings = false} = {}) {
     const issues = [];
     const values = exportValues(input, id);
-    const add = (keys, kind) => issues.push({ profileId: id, keys, kind });
+    if (includeDeviceSettings && id !== 0) {
+      for (const param of schema.params) {
+        if (param.group === 'device') values[param.key] = input[param.key] ?? param.defaultValue;
+      }
+    }
+    const add = (keys, kind, profileId = id) => issues.push({ profileId, keys, kind });
     for (const param of schema.params) {
       if (!(param.key in values)) continue;
       const value = values[param.key];
+      const profileId = param.group === 'device' ? null : id;
       if (param.type === 'int' || param.type === 'float') {
         const checked = param.uiAbs ? Math.abs(value) : value;
         if (!Number.isFinite(value) ||
             (param.type === 'int' && (!Number.isInteger(value) || value < -2147483648 || value > 2147483647)) ||
             (param.min !== undefined && checked < param.min) ||
-            (param.enum && !param.enum.includes(value))) add([param.key], 'value');
+            (param.enum && !param.enum.includes(value))) add([param.key], 'value', profileId);
       } else if (param.type === 'bool' && typeof value !== 'boolean') {
-        add([param.key], 'value');
+        add([param.key], 'value', profileId);
       } else if (param.type === 'int-array' && (!Array.isArray(value) || value.some(code =>
         !Number.isInteger(code) || code < 0 || code >= ParamSchema.KEY_CNT || ParamSchema.isPointerButton(code)))) {
-        add([param.key], 'value');
-      } else if (param.type === 'hid-device-list' && (!Array.isArray(value) || value.some(device =>
-        !device || !['vendorId', 'productId'].every(key =>
-          Number.isInteger(device[key]) && device[key] >= 0 && device[key] <= 65535)))) {
-        add([param.key], 'device');
+        add([param.key], 'value', profileId);
+      } else if (param.type === 'device-rule-list' && !validDeviceRules(value, values.device_filter_mode)) {
+        add([param.key], 'device', profileId);
       }
     }
     for (const [min, max] of [['min_deceleration', 'max_deceleration'], ['min_speed_change_ratio', 'max_speed_change_ratio']]) {
@@ -149,6 +152,17 @@ const ConfigWriter = (() => {
     return issues;
   }
 
+  function validDeviceRules(rules, mode) {
+    if (!Array.isArray(rules) || (mode === 1 && !rules.length)) return false;
+    return rules.every(rule => {
+      if (!rule || typeof rule !== 'object') return false;
+      const hasIds = rule.vendorId !== undefined || rule.productId !== undefined;
+      if (hasIds && ![rule.vendorId, rule.productId].every(id => Number.isInteger(id) && id >= 0 && id <= 65535)) return false;
+      if (rule.name !== undefined && (typeof rule.name !== 'string' || !rule.name.length || /[\uD800-\uDFFF]/u.test(rule.name))) return false;
+      return hasIds || rule.name !== undefined;
+    });
+  }
+
   function errors(profiles) {
     const toggle = profiles[0]?.values.direct_mode_toggle_key;
     return profiles.flatMap((profile, id) => validateProfile({...profile.values, direct_mode_toggle_key: toggle}, id));
@@ -177,8 +191,8 @@ const ConfigWriter = (() => {
   }
 
   function formatValue(value, type) {
-    if (type === 'hid-device-list') return formatDeviceModels(value);
     if (typeof value === 'boolean') return value ? 'true' : 'false';
+    if (type === 'device-rule-list') return formatDeviceRules(value);
     if (type === 'int-array' || Array.isArray(value)) {
       return '[' + (Array.isArray(value) ? value.join(', ') : value) + ']';
     }
@@ -193,14 +207,19 @@ const ConfigWriter = (() => {
     return String(value);
   }
 
-  function formatDeviceModels(value) {
-    if (!Array.isArray(value) || value.length === 0) return '[]';
-    const lines = value.map(device => {
-      const vendor = formatHexId(device.vendorId);
-      const product = formatHexId(device.productId);
-      return `  { vendor_id = ${vendor}, product_id = ${product} },`;
-    });
-    return '[\n' + lines.join('\n') + '\n]';
+  function formatDeviceRules(rules) {
+    if (!rules.length) return '[]';
+    const lines = ['['];
+    for (const rule of rules) {
+      const fields = [];
+      if (rule.vendorId !== undefined) {
+        fields.push(`vendor_id = ${formatHexId(rule.vendorId)}`, `product_id = ${formatHexId(rule.productId)}`);
+      }
+      if (rule.name !== undefined) fields.push('name = ' + JSON.stringify(rule.name).replace(/\x7f/g, '\\u007f'));
+      lines.push('  { ' + fields.join(', ') + ' },');
+    }
+    lines.push(']');
+    return lines.join('\n');
   }
 
   function formatHexId(value) {
@@ -217,5 +236,5 @@ const ConfigWriter = (() => {
     URL.revokeObjectURL(url);
   }
 
-  return { init, generate, generateProfiles, generateConfig, validateConfig, validateProfile, download };
+  return { init, generate, generateProfiles, generateConfig, validateConfig, validateProfile, validDeviceRules, download };
 })();

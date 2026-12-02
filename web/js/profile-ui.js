@@ -1,12 +1,12 @@
 /** Tabs expose shared device settings and editable profiles. Explanations appear only where an action needs them. */
 const ProfileUI = (() => {
-  let deviceSelected = false;
+  let deviceSelected = location.hash === '#device';
   const t = (zh, en) => I18n.lang() === 'zh' ? zh : en;
   const nameOf = item => item.name === 'Compatibility' ? t('兼容透传', 'Compatibility')
     : item.name || (item.id === 0 ? t('全局', 'Global') : t('未命名', 'Untitled'));
   function load() {
-    ConfigEditor.loadValues(Profiles.values(), Profiles.editorState());
     render();
+    ConfigEditor.loadValues(Profiles.values(), Profiles.editorState());
   }
   function focusTab() {
     document.getElementById(`profile-tab-${deviceSelected ? 'device' : Profiles.selected()}`)?.focus();
@@ -16,25 +16,6 @@ const ProfileUI = (() => {
     if (!deviceSelected) Profiles.select(id);
     load();
     focusTab();
-  }
-  function iconButton(symbol, label, action) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'profile-icon';
-    if (symbol === '✎' || symbol === '+') {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      const size = symbol === '+' ? '20' : '15';
-      svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', size); svg.setAttribute('height', size);
-      svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
-      svg.setAttribute('stroke-width', '1.7'); svg.setAttribute('stroke-linejoin', 'round');
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', symbol === '+' ? 'M12 5v14M5 12h14' : 'M15 5l4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z');
-      svg.append(path); button.append(svg);
-    } else button.textContent = symbol;
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    button.addEventListener('click', action);
-    return button;
   }
   function rename(item) {
     if (item.id < 2) return;
@@ -108,6 +89,8 @@ const ProfileUI = (() => {
     const panel = document.getElementById('editor-params');
     panel.hidden = deviceSelected;
     document.getElementById('device-settings').hidden = !deviceSelected;
+    document.getElementById('device-tools').hidden = !deviceSelected;
+    document.getElementById('viz-panel').hidden = deviceSelected;
     PresetUI.updateStatus();
     panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `profile-tab-${Profiles.selected()}`);
   }
