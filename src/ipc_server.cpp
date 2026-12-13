@@ -119,10 +119,7 @@ bool IpcServer::initialize()
 bool IpcServer::resolveRuntimeDir()
 {
   if (runtime_dir_.empty())
-  {
-    const char* override_dir = std::getenv(IPC_RUNTIME_DIR_ENV);
-    runtime_dir_ = (override_dir && *override_dir) ? override_dir : IPC_RUNTIME_DIR_DEFAULT;
-  }
+    runtime_dir_ = ipc_runtime_dir();
   while (runtime_dir_.size() > 1 && runtime_dir_.back() == '/')
     runtime_dir_.pop_back();
 

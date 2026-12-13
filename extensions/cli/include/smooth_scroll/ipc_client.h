@@ -11,29 +11,20 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstddef>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 
 namespace smooth_scroll
 {
 
-// Resolve the daemon runtime directory: SMOOTH_SCROLL_RUNTIME_DIR or the service
-// default. The authenticated control socket lives inside it.
-inline std::string ipc_socket_path()
-{
-  const char* override_dir = std::getenv(IPC_RUNTIME_DIR_ENV);
-  std::string directory = (override_dir && *override_dir) ? override_dir : IPC_RUNTIME_DIR_DEFAULT;
-  while (directory.size() > 1 && directory.back() == '/')
-    directory.pop_back();
-  return directory + "/" + IPC_SOCKET_NAME;
-}
-
 // A small blocking client for the daemon control socket. Every operation is one
 // fixed-size request and one fixed-size response; any failed exchange closes the
 // connection, so the caller reconnects before the next operation. The daemon
 // authenticates the connection with kernel-provided peer credentials; no
 // privileged setup is required of the caller.
+//
+// The default socket path comes from smooth_scroll::ipc_socket_path() in the shared
+// protocol header.
 class IpcClient
 {
 public:

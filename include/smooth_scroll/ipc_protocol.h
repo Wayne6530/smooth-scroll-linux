@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <string>
 
 namespace smooth_scroll
 {
@@ -44,6 +46,22 @@ inline constexpr const char* IPC_RUNTIME_DIR_DEFAULT = "/run/smooth-scroll";
 inline constexpr const char* IPC_RUNTIME_DIR_ENV = "SMOOTH_SCROLL_RUNTIME_DIR";
 inline constexpr const char* IPC_SOCKET_NAME = "control.sock";
 inline constexpr const char* IPC_SEGMENT_NAME = "state.shm";
+
+// Resolve the daemon runtime directory: the environment override, or the service default.
+inline std::string ipc_runtime_dir()
+{
+  const char* override_dir = std::getenv(IPC_RUNTIME_DIR_ENV);
+  std::string directory = (override_dir && *override_dir) ? override_dir : IPC_RUNTIME_DIR_DEFAULT;
+  while (directory.size() > 1 && directory.back() == '/')
+    directory.pop_back();
+  return directory;
+}
+
+// Resolve the authenticated control socket path.
+inline std::string ipc_socket_path()
+{
+  return ipc_runtime_dir() + "/" + IPC_SOCKET_NAME;
+}
 
 // Control messages are fixed-size in both directions; a request always draws exactly one
 // response. IpcMessage is the shared header: in responses arg0 carries the status or error
