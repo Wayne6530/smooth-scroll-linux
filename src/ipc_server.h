@@ -5,17 +5,24 @@
 
 #include <smooth_scroll/ipc_protocol.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <thread>
 
 namespace smooth_scroll
 {
 
+// Serves the daemon state and control operations over the authenticated Unix-socket protocol.
+// A listener thread accepts client connections, verifies their kernel-provided credentials,
+// and services requests from the shared protocol header. Brake and profile requests land in
+// atomics that the input session consumes; the state block itself stays single-owner.
 class IpcServer
 {
 public:
-  explicit IpcServer(std::string_view shm_name = IPC_SHM_NAME);
+  // An empty runtime directory selects SMOOTH_SCROLL_RUNTIME_DIR or the service default.
+  explicit IpcServer(std::string_view runtime_dir = std::string_view{});
 
   ~IpcServer();
 
@@ -57,25 +64,39 @@ public:
 private:
   void cleanup() noexcept;
 
-  // The segment is world-writable by design so desktop clients running as another user can
-  // reach the daemon. Only a regular segment owned by this effective user may be reused;
-  // anything else is replaced when permitted and rejected otherwise.
-  enum class ExistingSegment
-  {
-    Owned,
-    Removed,
-    Foreign,
-  };
+  bool resolveRuntimeDir();
+  bool probeLiveListener() const;
+  bool createSegment();
+  bool openListener();
+  void runListenerLoop();
+  bool serviceClient(int fd, bool& hello_done);
 
-  bool acquireSegment();
-  ExistingSegment classifyExistingSegment();
+  // Single authorization point for connected peers. The default policy admits any local
+  // credential: the root service must reach desktop-session clients, so a same-user check
+  // would break the installed service. Credentials are captured per connection for logging
+  // and this function is where a stricter allow-list policy would be introduced.
+  [[nodiscard]] bool authorizePeer(uint32_t uid, uint32_t gid, int pid) const;
 
-  std::string shm_name_;
-  int shm_fd_{ -1 };
+  std::string runtime_dir_;
+  std::string socket_path_;
+  std::string segment_path_;
+
+  int segment_fd_{ -1 };
+  int segment_read_fd_{ -1 };
+  int listener_fd_{ -1 };
+  int shutdown_fd_{ -1 };
+  bool segment_owned_{ false };
+  bool socket_owned_{ false };
   SmoothScrollIPC* mapped_memory_{ nullptr };
 
+  std::atomic_bool stopping_{ false };
+  std::thread listener_thread_;
+
+  std::atomic<uint32_t> brake_token_{ 0 };
+  std::atomic<uint32_t> requested_profile_{ 0 };
+
   uint32_t state_{ 0 };
-  uint32_t scroll_id_{ 0 };
+  uint32_t seen_brake_token_{ 0 };
 };
 
 }  // namespace smooth_scroll
