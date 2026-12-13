@@ -93,8 +93,8 @@ public:
   explicit LiveScrollPane(QWidget* parent = nullptr);
   ~LiveScrollPane() override;
 
-  // SMOOTH_SCROLL_SHM overrides the shared-memory name. Tests point this at a
-  // temporary file so they never touch the host's /dev/shm.
+  // SMOOTH_SCROLL_SHM overrides the source with a fixture file. Tests point this
+  // at a temporary file so they never connect to the host's daemon.
   static QString defaultSourcePath();
 
   void setSourcePath(const QString& path);
