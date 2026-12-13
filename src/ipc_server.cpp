@@ -532,6 +532,9 @@ void IpcServer::cleanup() noexcept
   }
   if (mapped_memory_)
   {
+    // Announce the graceful exit for anything still observing the state block; the
+    // closed listener is the primary signal.
+    mapped_memory_->daemon_pid.store(0, std::memory_order_relaxed);
     munmap(mapped_memory_, sizeof(SmoothScrollIPC));
     mapped_memory_ = nullptr;
   }

@@ -135,9 +135,9 @@ DEB 和 RPM 安装包会自动启动服务并启用开机自启。
 ### 开发者指南
 
 如果你想为 Smooth Scroll Linux 开发自己的扩展、GUI 前端或状态栏插件，
-可以通过 `/dev/shm/smooth_scroll_shm` 这个共享内存 IPC 文件与守护进程通信。
+可以通过守护进程的认证 Unix 套接字控制接口（位于 `/run/smooth-scroll/control.sock`）与守护进程通信。
 
-- 请参阅 [IPC Protocol](https://github.com/Wayne6530/smooth-scroll-linux/blob/main/docs/ipc_protocol.md) 了解 32 字节内存布局。
+- 请参阅 [IPC Protocol](https://github.com/Wayne6530/smooth-scroll-linux/blob/main/docs/ipc_protocol.md) 了解控制消息与 32 字节状态块。
 - 标准 C++ 协议契约位于 `include/smooth_scroll/ipc_protocol.h`。
 - CLI 扩展提供了一个小型 C++ IPC 客户端：`extensions/cli/include/smooth_scroll/ipc_client.h`。
 
