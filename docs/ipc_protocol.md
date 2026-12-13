@@ -7,6 +7,7 @@ The `smooth-scroll-linux` daemon communicates with external UI or CLI tools via 
 - **Shared Memory Name:** `/smooth_scroll_shm` (Typically mapped to `/dev/shm/smooth_scroll_shm`)
 - **Total Size:** 32 Bytes
 - **Endianness:** Host Endianness (Typically Little-Endian)
+- **Segment Ownership:** The daemon creates the segment exclusively and reuses an existing segment only when it is a regular file owned by the daemon's user. `/dev/shm` is sticky, so the daemon replaces a segment planted by another local user at startup when it may remove it, and fails to start otherwise. Clients must treat a missing or unreadable segment exactly like `daemon_pid == 0`: no daemon is running.
 - **Canonical C++ Header:** `include/smooth_scroll/ipc_protocol.h`
 
 ## 2. Memory Layout
@@ -54,7 +55,7 @@ static_assert(sizeof(SmoothScrollIPC) == 32, "IPC struct size mismatch");
 - **High 16-bits:** Magic Number, strictly `0x5353` (ASCII: 'S', 'S').
 - **Low 16-bits:** Protocol Version, currently `0x0003`.
 - **Expected Value:** `0x53530003`.
-- **Client Behavior:** Upon mapping the shared memory, clients must verify this field. If it does not match, the daemon is either initializing or running an incompatible version, and the client must not proceed.
+- **Client Behavior:** Upon mapping the shared memory, clients must verify this field. If it does not match, the daemon is either initializing or running an incompatible version, and the client must not proceed. Clients that map the segment must also confirm the backing file is at least 32 bytes before mapping; mapping a shorter file can raise `SIGBUS` on first access.
 
 ### 3.2 `daemon_pid` (Offset: 0x04)
 
@@ -139,7 +140,7 @@ To provide a robust user experience, external clients (UI) must monitor the daem
 
 ### Step 1: Handling Graceful Exits
 
-The daemon guarantees that it will write `0` to `daemon_pid` upon a clean exit (e.g., standard service stop). The UI should periodically check if `ipc->daemon_pid.load() == 0` to immediately detect a clean shutdown.
+The daemon guarantees that it will write `0` to `daemon_pid` upon a clean exit (e.g., standard service stop). The UI should periodically check if `ipc->daemon_pid.load() == 0` to immediately detect a clean shutdown. The segment itself remains after a clean exit with the cleared `daemon_pid`; a segment that is missing or too small to map carries the same meaning as `daemon_pid == 0`.
 
 ### Step 2: Handling Unexpected Crashes (Heartbeat)
 

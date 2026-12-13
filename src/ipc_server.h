@@ -57,6 +57,19 @@ public:
 private:
   void cleanup() noexcept;
 
+  // The segment is world-writable by design so desktop clients running as another user can
+  // reach the daemon. Only a regular segment owned by this effective user may be reused;
+  // anything else is replaced when permitted and rejected otherwise.
+  enum class ExistingSegment
+  {
+    Owned,
+    Removed,
+    Foreign,
+  };
+
+  bool acquireSegment();
+  ExistingSegment classifyExistingSegment();
+
   std::string shm_name_;
   int shm_fd_{ -1 };
   SmoothScrollIPC* mapped_memory_{ nullptr };

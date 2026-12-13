@@ -14,6 +14,7 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace
@@ -96,11 +97,87 @@ void testProfileRequestDoesNotBrake()
     std::abort();
 }
 
+unsigned long segmentInode(const std::string& shm_name)
+{
+  const int fd = shm_open(shm_name.c_str(), O_RDWR, 0);
+  assert(fd >= 0);
+  if (fd < 0)
+    std::abort();
+  struct stat info {};
+  assert(fstat(fd, &info) == 0);
+  assert(close(fd) == 0);
+  return static_cast<unsigned long>(info.st_ino);
+}
+
+void testSegmentOwnership()
+{
+  const std::string shm_name = "/smooth_scroll_ipc_ownership_" + std::to_string(getpid());
+  const std::string path = "/dev/shm" + shm_name;
+  shm_unlink(shm_name.c_str());
+
+  // A stale regular segment owned by this user is reused in place so clients that stayed
+  // mapped across a daemon restart keep observing the fresh state.
+  unsigned long inode = 0;
+  {
+    IpcServer server{ shm_name };
+    assert(server.initialize());
+    inode = segmentInode(shm_name);
+  }
+  {
+    IpcServer restarted{ shm_name };
+    assert(restarted.initialize());
+    assert(segmentInode(shm_name) == inode);
+  }
+
+  // A non-regular segment planted at the name is replaced by a usable one.
+  assert(shm_unlink(shm_name.c_str()) == 0);
+  assert(mkfifo(path.c_str(), 0666) == 0);
+  {
+    IpcServer server{ shm_name };
+    assert(server.initialize());
+    const int fd = shm_open(shm_name.c_str(), O_RDWR, 0);
+    assert(fd >= 0);
+    if (fd < 0)
+      std::abort();
+    struct stat info {};
+    assert(fstat(fd, &info) == 0);
+    assert(S_ISREG(info.st_mode));
+    assert(close(fd) == 0);
+  }
+
+  // A segment owned by another local user is replaced when the daemon runs as root.
+  if (geteuid() == 0)
+  {
+    assert(shm_unlink(shm_name.c_str()) == 0);
+    const int planted = open(path.c_str(), O_RDWR | O_CREAT, 0600);
+    assert(planted >= 0);
+    if (planted < 0)
+      std::abort();
+    assert(close(planted) == 0);
+    assert(chown(path.c_str(), 65534, -1) == 0);
+    {
+      IpcServer server{ shm_name };
+      assert(server.initialize());
+      const int fd = shm_open(shm_name.c_str(), O_RDWR, 0);
+      assert(fd >= 0);
+      if (fd < 0)
+        std::abort();
+      struct stat info {};
+      assert(fstat(fd, &info) == 0);
+      assert(info.st_uid == geteuid());
+      assert(close(fd) == 0);
+    }
+  }
+
+  assert(shm_unlink(shm_name.c_str()) == 0);
+}
+
 }  // namespace
 
 int main()
 {
   testProfileRequestDoesNotBrake();
+  testSegmentOwnership();
   std::cout << "ipc_server_test: all tests passed\n";
   return 0;
 }

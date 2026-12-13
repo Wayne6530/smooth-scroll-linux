@@ -18,6 +18,15 @@
 namespace smooth_scroll
 {
 
+namespace
+{
+
+// Retry bounded exclusive creations while another process races to re-claim the name between
+// the removal of a foreign segment and the creation of the daemon's own segment.
+constexpr int kSegmentAttempts = 3;
+
+}  // namespace
+
 IpcServer::IpcServer(std::string_view shm_name) : shm_name_(shm_name)
 {
 }
@@ -27,14 +36,69 @@ IpcServer::~IpcServer()
   cleanup();
 }
 
+bool IpcServer::acquireSegment()
+{
+  for (int attempt = 0; attempt < kSegmentAttempts; ++attempt)
+  {
+    shm_fd_ = shm_open(shm_name_.c_str(), O_RDWR | O_CREAT | O_EXCL, 0666);
+    if (shm_fd_ != -1)
+      return true;
+    if (errno != EEXIST)
+    {
+      SPDLOG_ERROR("Failed to open shared memory '{}': {}", shm_name_, std::strerror(errno));
+      return false;
+    }
+
+    switch (classifyExistingSegment())
+    {
+      case ExistingSegment::Owned:
+        return true;
+      case ExistingSegment::Removed:
+        break;
+      case ExistingSegment::Foreign:
+        SPDLOG_ERROR("Shared memory '{}' is owned by another user; stop its owner or remove the segment before "
+                     "starting the daemon",
+                     shm_name_);
+        return false;
+    }
+  }
+
+  SPDLOG_ERROR("Failed to claim shared memory '{}': another process keeps re-creating it", shm_name_);
+  return false;
+}
+
+IpcServer::ExistingSegment IpcServer::classifyExistingSegment()
+{
+  int fd = shm_open(shm_name_.c_str(), O_RDWR | O_CLOEXEC, 0);
+  if (fd != -1)
+  {
+    struct stat info {};
+    // Reuse keeps the existing inode so clients that stayed mapped across a daemon restart
+    // continue to observe the fresh state.
+    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == geteuid())
+    {
+      shm_fd_ = fd;
+      return ExistingSegment::Owned;
+    }
+    close(fd);
+  }
+
+  // The name exists but is not a usable segment of this user: a non-regular file or one
+  // planted by another local user would stay writable by its planter, so replace it. A sticky
+  // /dev/shm only lets the owner or root remove a foreign segment.
+  if (shm_unlink(shm_name_.c_str()) != 0)
+  {
+    if (errno == ENOENT)
+      return ExistingSegment::Removed;
+    return ExistingSegment::Foreign;
+  }
+  return ExistingSegment::Removed;
+}
+
 bool IpcServer::initialize()
 {
-  shm_fd_ = shm_open(shm_name_.c_str(), O_RDWR | O_CREAT, 0666);
-  if (shm_fd_ == -1)
-  {
-    SPDLOG_ERROR("Failed to open shared memory '{}': {}", shm_name_, std::strerror(errno));
+  if (!acquireSegment())
     return false;
-  }
 
   if (fchmod(shm_fd_, 0666) == -1)
   {
