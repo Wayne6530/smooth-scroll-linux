@@ -151,6 +151,7 @@ Unix-socket control interface at `/run/smooth-scroll/control.sock`.
 - Read the [IPC Protocol](https://github.com/Wayne6530/smooth-scroll-linux/blob/main/docs/ipc_protocol.md) for the control messages and the 32-byte state block.
 - The canonical C++ protocol contract lives at `include/smooth_scroll/ipc_protocol.h`.
 - The CLI extension includes a small C++ IPC client at `extensions/cli/include/smooth_scroll/ipc_client.h`.
+- Read the [Security](https://github.com/Wayne6530/smooth-scroll-linux/blob/main/docs/security.md) notes for the service sandbox, the IPC trust model, and the build hardening.
 
 ## Contributing
 

@@ -140,6 +140,7 @@ DEB 和 RPM 安装包会自动启动服务并启用开机自启。
 - 请参阅 [IPC Protocol](https://github.com/Wayne6530/smooth-scroll-linux/blob/main/docs/ipc_protocol.md) 了解控制消息与 32 字节状态块。
 - 标准 C++ 协议契约位于 `include/smooth_scroll/ipc_protocol.h`。
 - CLI 扩展提供了一个小型 C++ IPC 客户端：`extensions/cli/include/smooth_scroll/ipc_client.h`。
+- 有关服务沙箱、IPC 信任模型与构建加固的说明，请参阅 [Security](https://github.com/Wayne6530/smooth-scroll-linux/blob/main/docs/security.md)。
 
 ## 参与贡献
 
