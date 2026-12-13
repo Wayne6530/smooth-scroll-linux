@@ -7,6 +7,7 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace smooth_scroll
@@ -14,9 +15,18 @@ namespace smooth_scroll
 
 inline SmoothScrollIPC* connect_ipc()
 {
-  int fd = shm_open(IPC_SHM_NAME, O_RDWR, 0666);
+  int fd = shm_open(IPC_SHM_NAME, O_RDWR | O_CLOEXEC, 0666);
   if (fd == -1)
   {
+    return nullptr;
+  }
+
+  // A truncated or planted segment must not be mapped: reading past the end of the backing
+  // file would raise SIGBUS instead of reporting that no daemon is running.
+  struct stat info {};
+  if (fstat(fd, &info) != 0 || info.st_size < static_cast<off_t>(sizeof(SmoothScrollIPC)))
+  {
+    close(fd);
     return nullptr;
   }
 
