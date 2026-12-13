@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+    <vendor>The Smooth Scroll Linux project</vendor>
+
+    <action id="com.smooth-scroll.config-helper">
+        <description>Write the Smooth Scroll system configuration</description>
+        <message>Authentication is required to change the Smooth Scroll system configuration</message>
+        <defaults>
+            <allow_any>no</allow_any>
+            <allow_inactive>no</allow_inactive>
+            <allow_active>auth_admin</allow_active>
+        </defaults>
+        <annotate key="org.freedesktop.policykit.exec.path">
+            @SMOOTH_SCROLL_CONFIG_HELPER_PATH@
+        </annotate>
+    </action>
+</policyconfig>

@@ -68,8 +68,10 @@ target_link_libraries(smooth_scroll_settings
     Qt6::DBus
     KF6::I18n
 )
+set(SMOOTH_SCROLL_CONFIG_HELPER_PATH "${KDE_INSTALL_FULL_LIBEXECDIR}/smooth-scroll-config-helper")
+
 target_compile_definitions(smooth_scroll_settings PRIVATE
-  SMOOTH_SCROLL_CONFIG_HELPER="${KDE_INSTALL_FULL_LIBEXECDIR}/smooth-scroll-config-helper"
+  SMOOTH_SCROLL_CONFIG_HELPER="${SMOOTH_SCROLL_CONFIG_HELPER_PATH}"
 )
 
 add_executable(smooth_scroll_config_helper
@@ -80,6 +82,18 @@ target_include_directories(smooth_scroll_config_helper PRIVATE src)
 target_link_libraries(smooth_scroll_config_helper PRIVATE Qt6::Core tomlplusplus::tomlplusplus)
 set_target_properties(smooth_scroll_config_helper PROPERTIES OUTPUT_NAME smooth-scroll-config-helper)
 install(TARGETS smooth_scroll_config_helper DESTINATION ${KDE_INSTALL_LIBEXECDIR})
+
+# Scope pkexec to the helper through an application-specific PolicyKit action instead
+# of the generic org.freedesktop.policykit.exec default.
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/polkit/com.smooth-scroll.config-helper.policy.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/com.smooth-scroll.config-helper.policy"
+  @ONLY
+)
+install(
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/com.smooth-scroll.config-helper.policy"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/polkit-1/actions"
+)
 
 add_library(kcm_smooth_scroll MODULE
   src/kcm_smooth_scroll.cpp
