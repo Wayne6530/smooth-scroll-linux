@@ -3,47 +3,138 @@
 
 #include "ipc_client.h"
 
-#include <cerrno>
-#include <csignal>
-#include <fcntl.h>
-#include <limits>
-#include <poll.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstring>
+#include <utility>
 
 namespace SmoothScrollKWin
 {
+
+namespace
+{
+
+// Upper bound on any single exchange. A healthy daemon answers in microseconds; the
+// timeout only fires when the daemon is stopped or wedged, and keeps the compositor
+// from blocking on a sick one.
+constexpr int kIoTimeoutMs = 100;
+
+}  // namespace
+
+IpcClient::IpcClient(std::string socket_path) : m_socketPath(std::move(socket_path))
+{
+}
 
 IpcClient::~IpcClient()
 {
   close();
 }
 
+bool IpcClient::connect()
+{
+  if (m_fd != -1)
+    return true;
+
+  m_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (m_fd == -1)
+    return false;
+
+  const timeval timeout{ kIoTimeoutMs / 1000, (kIoTimeoutMs % 1000) * 1000 };
+  setsockopt(m_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+  setsockopt(m_fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+  struct sockaddr_un address {};
+  address.sun_family = AF_UNIX;
+  if (m_socketPath.size() >= sizeof(address.sun_path))
+  {
+    close();
+    return false;
+  }
+  std::memcpy(address.sun_path, m_socketPath.c_str(), m_socketPath.size() + 1);
+  if (::connect(m_fd, reinterpret_cast<struct sockaddr*>(&address), sizeof(address)) != 0)
+  {
+    close();
+    return false;
+  }
+
+  const smooth_scroll::IpcMessage hello{ smooth_scroll::IPC_MSG_HELLO, smooth_scroll::IPC_PROTOCOL_VERSION, 0, 0 };
+  smooth_scroll::IpcMessage response{};
+  if (!roundTrip(hello, &response, sizeof(response)) || response.type != smooth_scroll::IPC_MSG_READY)
+  {
+    close();
+    return false;
+  }
+  return true;
+}
+
+bool IpcClient::ensureConnected()
+{
+  return m_fd != -1 || connect();
+}
+
+bool IpcClient::roundTrip(const smooth_scroll::IpcMessage& request, void* response, std::size_t size)
+{
+  const auto* out = reinterpret_cast<const unsigned char*>(&request);
+  auto* buffer = reinterpret_cast<unsigned char*>(response);
+  std::size_t sent = 0;
+  std::size_t received = 0;
+  while (sent < sizeof(request))
+  {
+    const ssize_t result = ::send(m_fd, out + sent, sizeof(request) - sent, MSG_NOSIGNAL);
+    if (result > 0)
+    {
+      sent += static_cast<std::size_t>(result);
+      continue;
+    }
+    if (result == -1 && errno == EINTR)
+      continue;
+    return false;
+  }
+  while (received < size)
+  {
+    const ssize_t result = ::recv(m_fd, buffer + received, size - received, 0);
+    if (result > 0)
+    {
+      received += static_cast<std::size_t>(result);
+      continue;
+    }
+    if (result == -1 && errno == EINTR)
+      continue;
+    return false;
+  }
+  return true;
+}
+
 IpcSnapshot IpcClient::readSnapshot()
 {
-  if (!connect() || !isMappedValid())
+  if (!ensureConnected())
+    return invalidSnapshot();
+
+  struct alignas(4) StateResponse
+  {
+    smooth_scroll::IpcMessage header;
+    uint32_t words[8];
+  } response{};
+
+  if (!roundTrip({ smooth_scroll::IPC_MSG_GET_STATE, 0, 0, 0 }, &response, sizeof(response)) ||
+      response.header.type != smooth_scroll::IPC_MSG_STATE ||
+      response.words[0] != smooth_scroll::IPC_MAGIC_VERSION_EXPECTED)
   {
     close();
     return invalidSnapshot();
   }
 
-  const uint32_t pid = m_ipc->daemon_pid.load(std::memory_order_relaxed);
-  if (!daemonAlive(pid))
-  {
-    return invalidSnapshot();
-  }
-
-  const uint32_t stateBits = m_ipc->state_bits.load(std::memory_order_relaxed);
-  const uint32_t autoScrollOffset = m_ipc->auto_scroll_offset.load(std::memory_order_relaxed);
-
   IpcSnapshot snapshot;
   snapshot.valid = true;
-  snapshot.pid = pid;
-  snapshot.scrollId = m_ipc->scroll_id.load(std::memory_order_relaxed);
-  snapshot.requestedProfileId = m_ipc->requested_profile_id.load(std::memory_order_relaxed);
-  snapshot.activeProfileId = m_ipc->active_profile_id.load(std::memory_order_relaxed);
+  snapshot.pid = response.words[1];
+  snapshot.scrollId = response.words[3];
+  snapshot.requestedProfileId = response.words[4];
+  snapshot.activeProfileId = response.words[6];
+
+  const uint32_t stateBits = response.words[2];
   snapshot.directMode = (stateBits & smooth_scroll::IPC_STATE_DIRECT_MODE) != 0;
   snapshot.connected = (stateBits & smooth_scroll::IPC_STATE_CONNECTED) != 0;
   snapshot.keyboardPassthrough = (stateBits & smooth_scroll::IPC_STATE_KEYBOARD_PASSTHROUGH) != 0;
@@ -52,128 +143,52 @@ IpcSnapshot IpcClient::readSnapshot()
   snapshot.autoScroll = (stateBits & smooth_scroll::IPC_STATE_AUTO_SCROLL) != 0;
   snapshot.autoScrollHorizontalEnabled = (stateBits & smooth_scroll::IPC_STATE_AUTO_SCROLL_HORIZONTAL_ENABLED) != 0;
   snapshot.autoScrollVerticalEnabled = (stateBits & smooth_scroll::IPC_STATE_AUTO_SCROLL_VERTICAL_ENABLED) != 0;
-  snapshot.autoScrollOffsetX = smooth_scroll::autoScrollHorizontalOffset(autoScrollOffset);
-  snapshot.autoScrollOffsetY = smooth_scroll::autoScrollVerticalOffset(autoScrollOffset);
+  snapshot.autoScrollOffsetX = smooth_scroll::autoScrollHorizontalOffset(response.words[5]);
+  snapshot.autoScrollOffsetY = smooth_scroll::autoScrollVerticalOffset(response.words[5]);
   snapshot.horizontal = (stateBits & smooth_scroll::IPC_STATE_HORIZONTAL) != 0;
   snapshot.positive = (stateBits & smooth_scroll::IPC_STATE_DIRECTION) != 0;
   snapshot.speed = stateBits >> smooth_scroll::IPC_STATE_SPEED_SHIFT;
   return snapshot;
 }
 
-bool IpcClient::requestStop(const IpcSnapshot& snapshot)
+bool IpcClient::requestStop(const IpcSnapshot&)
 {
-  if (!snapshot.valid && !isMappedValid())
+  // The brake is a message now; the old segment-side scroll ID counter is gone.
+  if (!ensureConnected())
+    return false;
+
+  smooth_scroll::IpcMessage response{};
+  if (!roundTrip({ smooth_scroll::IPC_MSG_BRAKE, 0, 0, 0 }, &response, sizeof(response)) ||
+      response.type != smooth_scroll::IPC_MSG_ACK || response.arg0 != 0)
   {
+    close();
     return false;
   }
-
-  const uint32_t current = snapshot.valid ? snapshot.scrollId : m_ipc->scroll_id.load(std::memory_order_relaxed);
-  m_ipc->scroll_id.store(current + 1, std::memory_order_relaxed);
   return true;
 }
 
 bool IpcClient::setRequestedProfile(uint32_t id)
 {
-  if (!connect() || !isMappedValid())
+  if (!ensureConnected())
+    return false;
+
+  smooth_scroll::IpcMessage response{};
+  if (!roundTrip({ smooth_scroll::IPC_MSG_SET_PROFILE, id, 0, 0 }, &response, sizeof(response)) ||
+      response.type != smooth_scroll::IPC_MSG_ACK || response.arg0 != 0)
   {
     close();
     return false;
   }
-
-  m_ipc->requested_profile_id.store(id, std::memory_order_relaxed);
   return true;
-}
-
-bool IpcClient::daemonAlive(uint32_t pid)
-{
-  const auto now = std::chrono::steady_clock::now();
-  if (pid == m_pid && now < m_nextProbe)
-    return m_alive;
-
-  if (pid != m_pid && m_pidfd >= 0)
-  {
-    ::close(m_pidfd);
-    m_pidfd = -1;
-  }
-  m_pid = pid;
-  m_nextProbe = now + std::chrono::seconds(1);
-  m_alive = false;
-  if (!pid || pid > std::numeric_limits<pid_t>::max())
-    return false;
-
-  if (m_pidfd < 0)
-    m_pidfd = syscall(SYS_pidfd_open, pid, 0);
-  if (m_pidfd >= 0)
-  {
-    pollfd descriptor{ m_pidfd, POLLIN, 0 };
-    m_alive = poll(&descriptor, 1, 0) == 0;
-  }
-  else
-    m_alive = kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
-  return m_alive;
 }
 
 void IpcClient::close()
 {
-  if (m_pidfd >= 0)
-    ::close(m_pidfd);
-  m_pidfd = -1;
-  m_pid = 0;
-  m_alive = false;
-  if (m_ipc)
-  {
-    munmap(m_ipc, sizeof(smooth_scroll::SmoothScrollIPC));
-    m_ipc = nullptr;
-  }
-
   if (m_fd != -1)
   {
     ::close(m_fd);
     m_fd = -1;
   }
-}
-
-bool IpcClient::connect()
-{
-  if (m_ipc)
-  {
-    return true;
-  }
-
-  m_fd = shm_open(m_name.c_str(), O_RDWR, 0666);
-  if (m_fd == -1)
-  {
-    return false;
-  }
-
-  struct stat info{};
-  if (fstat(m_fd, &info) < 0 || info.st_size < static_cast<off_t>(sizeof(smooth_scroll::SmoothScrollIPC)))
-  {
-    close();
-    return false;
-  }
-
-  void* addr = mmap(nullptr, sizeof(smooth_scroll::SmoothScrollIPC), PROT_READ | PROT_WRITE, MAP_SHARED, m_fd, 0);
-  if (addr == MAP_FAILED)
-  {
-    ::close(m_fd);
-    m_fd = -1;
-    return false;
-  }
-
-  m_ipc = static_cast<smooth_scroll::SmoothScrollIPC*>(addr);
-  if (!isMappedValid())
-  {
-    close();
-    return false;
-  }
-
-  return true;
-}
-
-bool IpcClient::isMappedValid() const
-{
-  return m_ipc && m_ipc->magic_version.load(std::memory_order_acquire) == smooth_scroll::IPC_MAGIC_VERSION_EXPECTED;
 }
 
 IpcSnapshot IpcClient::invalidSnapshot()

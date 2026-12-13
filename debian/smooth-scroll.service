@@ -7,6 +7,22 @@ Type=simple
 ExecStart=/usr/bin/smooth-scroll -c /etc/smooth-scroll/smooth-scroll.toml
 Restart=on-failure
 RestartSec=5s
+# The daemon stays root for /dev/uinput and the input event nodes. The sandbox below
+# restricts the rest of the system. RuntimeDirectory=smooth-scroll owns the IPC runtime
+# directory (/run/smooth-scroll) for the service lifetime and ReadWritePaths keeps it
+# writable under the strict hierarchy; the read-only mounts never block reading the
+# configuration.
+NoNewPrivileges=yes
+ProtectSystem=strict
+RuntimeDirectory=smooth-scroll
+ReadWritePaths=/run/smooth-scroll
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+UMask=0077
 
 [Install]
 WantedBy=graphical.target

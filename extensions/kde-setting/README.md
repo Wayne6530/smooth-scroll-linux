@@ -92,7 +92,11 @@ This installs:
 - the Simplified Chinese catalog into the KDE locale directory
 
 The helper is not setuid. It is only started through `pkexec` when the
-configuration file is not writable by the current user.
+configuration file is not writable by the current user. The module also installs an
+application-specific PolicyKit action for the helper
+(`com.smooth-scroll.config-helper`), so `pkexec` authorizes it through that rule
+instead of the generic exec default; saving asks for administrator authentication.
+Local PolicyKit rules can still adjust the action.
 
 Open **System Settings → Mouse & Touchpad → Smooth Scroll** (Chinese: **系统设置 → 鼠标和触摸板 → 鼠标滚轮**), or run:
 

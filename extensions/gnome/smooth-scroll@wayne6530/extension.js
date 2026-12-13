@@ -12,15 +12,19 @@ import {profileId, profileForWindow} from './rules.js';
 import {ConfigManager} from './settingsStore.js';
 import {ShellBridge} from './shellBridge.js';
 
-const IPC_PATH = '/dev/shm/smooth_scroll_shm';
-const IPC_SIZE = 32;
-const IPC_MAGIC = 0x53530003;
-const IPC_OFFSET_MAGIC = 0x00;
-const IPC_OFFSET_DAEMON_PID = 0x04;
-const IPC_OFFSET_STATE_BITS = 0x08;
-const IPC_OFFSET_SCROLL_ID = 0x0c;
-const IPC_OFFSET_REQUESTED_PROFILE = 0x10;
-const IPC_OFFSET_AUTO_SCROLL = 0x14;
+// Keep in sync with include/smooth_scroll/ipc_protocol.h.
+const IPC_RUNTIME_ENV = 'SMOOTH_SCROLL_RUNTIME_DIR';
+const IPC_DEFAULT_RUNTIME_DIR = '/run/smooth-scroll';
+const IPC_SOCKET_NAME = 'control.sock';
+const IPC_PROTOCOL_VERSION = 4;
+const IPC_MAGIC = 0x53530004;
+const MSG_HELLO = 1;
+const MSG_GET_STATE = 2;
+const MSG_BRAKE = 3;
+const MSG_SET_PROFILE = 4;
+const MSG_READY = 0x81;
+const MSG_STATE = 0x82;
+const MSG_ACK = 0x83;
 
 function showDirectModeOsd(directMode) {
     const icon = Gio.Icon.new_for_string('input-mouse-symbolic');
@@ -60,10 +64,6 @@ function parseColor(color) {
     return { r: 0.31, g: 0.63, b: 1.0 };
 }
 
-function viewForBytes(contents) {
-    return new DataView(contents.buffer, contents.byteOffset, contents.byteLength);
-}
-
 function monotonicMillis() {
     return GLib.get_monotonic_time() / 1000;
 }
@@ -93,51 +93,64 @@ function isPointerCapturedEvent(event) {
     return POINTER_CAPTURED_EVENT_TYPES.includes(eventType(event));
 }
 
+function ipcSocketPath() {
+    const directory = GLib.getenv(IPC_RUNTIME_ENV) || IPC_DEFAULT_RUNTIME_DIR;
+    return directory.replace(/\/+$/, '') + '/' + IPC_SOCKET_NAME;
+}
+
 class SmoothScrollIpcClient {
-    constructor(path) {
-        this._file = Gio.File.new_for_path(path);
-        this._readStream = null;
-        this._lastValid = false;
-        this._lastPid = 0;
+    constructor(socketPath = ipcSocketPath()) {
+        this._path = socketPath;
+        this._client = null;
+        this._connection = null;
+        this._input = null;
+        this._output = null;
+        this._warned = false;
     }
 
     close() {
-        this._closeReadStream();
+        for (const stream of [this._input, this._output]) {
+            if (stream) {
+                try {
+                    stream.close(null);
+                } catch (error) {
+                    // Close errors do not matter; the next poll reconnects.
+                }
+            }
+        }
+        if (this._connection) {
+            try {
+                this._connection.close(null);
+            } catch (error) {
+                // Same.
+            }
+        }
+        this._client = null;
+        this._connection = null;
+        this._input = null;
+        this._output = null;
     }
 
     readSnapshot() {
+        if (!this._ensureConnected())
+            return this._invalidSnapshot();
+
         try {
-            const stream = this._ensureReadStream();
-            if (!stream)
-                return this._invalidSnapshot();
+            this._writeMessage(MSG_GET_STATE);
+            const response = this._readBytes(48);
+            if (!response)
+                throw new Error('The daemon closed the connection.');
 
-            if (!stream.seek(0, GLib.SeekType.SET, null))
-                return this._invalidSnapshot();
-
-            const bytes = stream.read_bytes(IPC_SIZE, null);
-            const contents = bytes.get_data();
-            if (!contents || contents.byteLength < IPC_SIZE)
-                return this._invalidSnapshot();
-
-            const view = viewForBytes(contents);
-            const magic = view.getUint32(IPC_OFFSET_MAGIC, true);
-            if (magic !== IPC_MAGIC)
-                return this._invalidSnapshot();
-
-            const pid = view.getUint32(IPC_OFFSET_DAEMON_PID, true);
+            const view = new DataView(response.buffer, response.byteOffset, response.byteLength);
+            if (view.getUint32(0, true) !== MSG_STATE)
+                throw new Error('Unexpected state response.');
+            if (view.getUint32(16, true) !== IPC_MAGIC)
+                throw new Error('Incompatible daemon state block.');
+            const pid = view.getUint32(20, true);
             if (pid === 0)
-                return this._invalidSnapshot();
+                throw new Error('The daemon is shutting down.');
 
-            const stateBits = view.getUint32(IPC_OFFSET_STATE_BITS, true);
-            const scrollId = view.getUint32(IPC_OFFSET_SCROLL_ID, true);
-            const requestedProfileId = view.getUint32(
-                IPC_OFFSET_REQUESTED_PROFILE, true);
-            const autoScrollOffsetX = view.getInt16(IPC_OFFSET_AUTO_SCROLL, true);
-            const autoScrollOffsetY = view.getInt16(IPC_OFFSET_AUTO_SCROLL + 2, true);
-
-            this._lastValid = true;
-            this._lastPid = pid;
-
+            const stateBits = view.getUint32(24, true);
             return {
                 valid: true,
                 pid,
@@ -146,40 +159,32 @@ class SmoothScrollIpcClient {
                 keyboardPassthrough: (stateBits & (1 << 1)) !== 0,
                 dragView: (stateBits & (1 << 2)) !== 0,
                 freeSpin: (stateBits & (1 << 3)) !== 0,
-                horizontal: (stateBits & (1 << 4)) !== 0,
-                positive: (stateBits & (1 << 5)) !== 0,
                 autoScroll: (stateBits & (1 << 6)) !== 0,
                 autoScrollHorizontalEnabled: (stateBits & (1 << 7)) !== 0,
                 autoScrollVerticalEnabled: (stateBits & (1 << 8)) !== 0,
-                autoScrollOffsetX,
-                autoScrollOffsetY,
+                autoScrollOffsetX: view.getInt16(36, true),
+                autoScrollOffsetY: view.getInt16(38, true),
                 speed: stateBits >>> 16,
-                scrollId,
-                requestedProfileId,
-                activeProfileId: view.getUint32(0x18, true),
+                scrollId: view.getUint32(28, true),
+                requestedProfileId: view.getUint32(32, true),
+                activeProfileId: view.getUint32(40, true),
             };
         } catch (error) {
-            this._closeReadStream();
+            this.close();
             return this._invalidSnapshot();
         }
     }
 
     requestStop(snapshot = null) {
-        const state = snapshot && snapshot.valid ? snapshot : this.readSnapshot();
-        if (!state.valid)
-            return false;
-
-        return this._writeU32(IPC_OFFSET_SCROLL_ID, (state.scrollId + 1) >>> 0);
+        // BRAKE no longer consumes a segment-side scroll-ID counter.
+        return this._request(MSG_BRAKE);
     }
 
     setRequestedProfile(id) {
-        return this._writeU32(IPC_OFFSET_REQUESTED_PROFILE, id);
+        return this._request(MSG_SET_PROFILE, id);
     }
 
     _invalidSnapshot() {
-        this._lastValid = false;
-        this._lastPid = 0;
-
         return {
             valid: false,
             pid: 0,
@@ -193,8 +198,6 @@ class SmoothScrollIpcClient {
             autoScrollVerticalEnabled: false,
             autoScrollOffsetX: 0,
             autoScrollOffsetY: 0,
-            horizontal: false,
-            positive: false,
             speed: 0,
             scrollId: 0,
             requestedProfileId: 0,
@@ -202,77 +205,113 @@ class SmoothScrollIpcClient {
         };
     }
 
-    _ensureReadStream() {
-        if (this._readStream)
-            return this._readStream;
+    _ensureConnected() {
+        if (this._connection)
+            return true;
+        this.close();
 
-        if (!this._file.query_exists(null))
-            return null;
-
-        try {
-            this._readStream = this._file.read(null);
-            if (!this._readStream.can_seek()) {
-                this._closeReadStream();
-                return null;
+        if (typeof Gio.UnixSocketAddress !== 'function' || typeof Gio.SocketClient !== 'function') {
+            if (!this._warned) {
+                this._warned = true;
+                console.warn('Smooth Scroll: this GNOME build cannot open Unix domain sockets; the daemon will appear offline.');
             }
-        } catch (error) {
-            this._closeReadStream();
-            return null;
-        }
-
-        return this._readStream;
-    }
-
-    _closeReadStream() {
-        if (!this._readStream)
-            return;
-
-        try {
-            this._readStream.close(null);
-        } catch (error) {
-            // Ignore close errors; reconnecting on the next poll is enough.
-        }
-
-        this._readStream = null;
-    }
-
-    _writeU32(offset, value) {
-        // Never send a v3 request to an incompatible or stopped daemon.
-        if (!this.readSnapshot().valid)
             return false;
-        let stream = null;
+        }
 
         try {
-            if (!this._file.query_exists(null))
+            const address = this._makeAddress(this._path);
+            if (!address)
                 return false;
 
-            stream = this._file.open_readwrite(null);
-            if (!stream.can_seek() || !stream.seek(offset, GLib.SeekType.SET, null))
-                return false;
+            const client = new Gio.SocketClient();
+            client.timeout = 1000;
+            const connection = client.connect(address, null);
+            const socket = connection.get_socket();
+            if (socket)
+                socket.timeout = 250; // Best-effort cap on one exchange.
 
-            const bytes = new Uint8Array(4);
-            new DataView(bytes.buffer).setUint32(0, value >>> 0, true);
+            this._client = client;
+            this._connection = connection;
+            this._input = connection.get_input_stream();
+            this._output = connection.get_output_stream();
 
-            const output = stream.get_output_stream();
-            output.write_all(bytes, null);
-            output.flush(null);
-
+            this._writeMessage(MSG_HELLO, IPC_PROTOCOL_VERSION);
+            const header = this._readBytes(16);
+            if (!header)
+                throw new Error('The daemon closed the connection.');
+            if (new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(0, true) !== MSG_READY)
+                throw new Error('The daemon did not confirm protocol v4.');
             return true;
         } catch (error) {
+            this.close();
             return false;
-        } finally {
-            if (stream) {
-                try {
-                    stream.close(null);
-                } catch (error) {
-                    // Ignore close errors; the next poll will retry if needed.
-                }
-            }
         }
     }
-}
 
-class PointerWindowResolver {
+    _makeAddress(path) {
+        try {
+            return new Gio.UnixSocketAddress({ path });
+        } catch (error) {
+            // Fall back to the factory form where the properties are not constructible.
+        }
+        if (typeof Gio.UnixSocketAddress.new === 'function') {
+            try {
+                return Gio.UnixSocketAddress.new(path);
+            } catch (error) {
+                // Fall through and report the channel unavailable.
+            }
+        }
+        return null;
+    }
+
+    _request(type, arg0 = 0) {
+        if (!this._ensureConnected())
+            return false;
+        try {
+            this._writeMessage(type, arg0);
+            const header = this._readBytes(16);
+            if (!header)
+                throw new Error('The daemon closed the connection.');
+            const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+            if (view.getUint32(0, true) !== MSG_ACK || view.getUint32(4, true) !== 0)
+                throw new Error('The daemon rejected the request.');
+            return true;
+        } catch (error) {
+            this.close();
+            return false;
+        }
+    }
+
+    _writeMessage(type, arg0 = 0) {
+        const bytes = new Uint8Array(16);
+        const view = new DataView(bytes.buffer);
+        view.setUint32(0, type, true);
+        view.setUint32(4, arg0, true);
+        this._output.write_all(bytes, null);
+        this._output.flush(null);
+    }
+
+    _readBytes(size) {
+        const chunks = [];
+        let total = 0;
+        while (total < size) {
+            const data = this._input.read_bytes(size - total, null).get_data();
+            if (!data || data.byteLength === 0)
+                return null; // EOF or a closed stream.
+            chunks.push(data);
+            total += data.byteLength;
+        }
+        if (chunks.length === 1)
+            return chunks[0];
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+            merged.set(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength), offset);
+            offset += chunk.byteLength;
+        }
+        return merged;
+    }
+}class PointerWindowResolver {
     constructor() {
         this._tracker = Shell.WindowTracker.get_default();
     }
@@ -949,7 +988,7 @@ class DotOverlay {
 
 export default class SmoothScrollIpcCompanionExtension extends Extension {
     enable() {
-        this._ipc = new SmoothScrollIpcClient(IPC_PATH);
+        this._ipc = new SmoothScrollIpcClient();
         this._resolver = new PointerWindowResolver();
         this._dot = new DotOverlay();
         this._anchorWindowKey = null;

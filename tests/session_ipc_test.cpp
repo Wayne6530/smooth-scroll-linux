@@ -2,13 +2,16 @@
 // Copyright (c) 2026 Wayne6530
 
 #include "session.h"
+#include "ipc_test_client.h"
 
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
 #include <cassert>
 #include <cerrno>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <utility>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -43,10 +46,13 @@ extern "C" int libevdev_grab(libevdev*, libevdev_grab_mode mode)
 namespace smooth_scroll
 {
 
-// Exercise the real request handler without acquiring physical input devices.
+// Exercise the real request handler without acquiring physical input devices. Requests
+// arrive through the authenticated control socket exactly like a real client; the state
+// block is observed through a read-only mapping.
 struct SessionIpcTestAccess
 {
-  static void testDirectModeRequests(IpcServer& server, SmoothScrollIPC& ipc)
+  static void testDirectModeRequests(IpcServer& server, SmoothScrollIPC& ipc,
+                                     smooth_scroll_test::IpcTestClient& client)
   {
     SessionConfig config;
     config.profiles.resize(2);
@@ -96,13 +102,13 @@ struct SessionIpcTestAccess
     assert(grab_changes.empty());
     assert((ipc.state_bits.load() & (IPC_STATE_CONNECTED | IPC_STATE_DIRECT_MODE)) ==
            (IPC_STATE_CONNECTED | IPC_STATE_DIRECT_MODE));
-    ipc.requested_profile_id.store(1);
+    assert(client.set_profile(1));
     assert(session->processIpcRequests());
     assert(ipc.active_profile_id.load() == 1);
     assert(server.directMode());
   }
 
-  static void testRestartReuse(IpcServer& server, SmoothScrollIPC& ipc)
+  static void testRestartReuse(IpcServer& server, smooth_scroll_test::IpcTestClient& client)
   {
     SessionConfig config;
     config.profiles.resize(2);
@@ -120,7 +126,7 @@ struct SessionIpcTestAccess
       Session session{ {}, profile_set, output, server, -1 };
       for (ProfileId id = 0; id < profile_set.profiles.size(); ++id)
       {
-        ipc.requested_profile_id.store(id);
+        assert(client.set_profile(id));
         session.processIpcRequests();
         session.smoother().handleEvent(timeval{ 1, 0 }, true, false);
         MouseFrameState movement{ 20, 0 };
@@ -145,7 +151,7 @@ struct SessionIpcTestAccess
       assert(session.events_.empty());
       for (ProfileId id = 0; id < profile_set.profiles.size(); ++id)
       {
-        ipc.requested_profile_id.store(id);
+        assert(client.set_profile(id));
         session.processIpcRequests();
         session.smoother().handleEvent(timeval{ 1, 2000 }, true, false);
         MouseFrameState movement{ 20, 0 };
@@ -156,7 +162,7 @@ struct SessionIpcTestAccess
     }
   }
 
-  static void testInterruptedModes(IpcServer& server, SmoothScrollIPC& ipc)
+  static void testInterruptedModes(IpcServer& server, smooth_scroll_test::IpcTestClient& client)
   {
     SessionConfig config;
     config.profiles.resize(2);
@@ -167,7 +173,7 @@ struct SessionIpcTestAccess
     {
       {
         Session session{ {}, profile_set, output, server, -1 };
-        ipc.requested_profile_id.store(1);
+        assert(client.set_profile(1));
         assert(session.processIpcRequests());
         session.smoother().handleEvent(timeval{ 1, 0 }, true, false);
         if (mode == 0)
@@ -189,13 +195,13 @@ struct SessionIpcTestAccess
         session.smoother().handleEvent(timeval{ 2, 0 }, true, false);
         assert(session.smoother().next_tick_time());
         assert(!session.smoother().specialModeActive());
-        ipc.requested_profile_id.store(0);
+        assert(client.set_profile(0));
         assert(session.processIpcRequests());
       }
     }
   }
 
-  static void run(IpcServer& server, SmoothScrollIPC& ipc)
+  static void run(IpcServer& server, SmoothScrollIPC& ipc, smooth_scroll_test::IpcTestClient& client)
   {
     SessionConfig config;
     config.profiles.resize(2);
@@ -204,8 +210,8 @@ struct SessionIpcTestAccess
     VirtualDevice output;
     ProfileSet profile_set{ config };
     Session session{ {}, profile_set, output, server, -1 };
-    auto request = [&](ProfileId id) { ipc.requested_profile_id.store(id); };
-    auto brake = [&] { ipc.scroll_id.fetch_add(1); };
+    auto request = [&](ProfileId id) { assert(client.set_profile(id)); };
+    auto brake = [&] { assert(client.brake()); };
 
     assert(!session.processIpcRequests());
     // Consume idle brakes before subsequent input starts a new scroll.
@@ -280,19 +286,38 @@ struct SessionIpcTestAccess
 int main()
 {
   using namespace smooth_scroll;
-  const std::string name = "/ss_session_test_" + std::to_string(getpid());
-  IpcServer server{ name };
-  assert(server.initialize());
-  const int fd = shm_open(name.c_str(), O_RDWR, 0);
-  assert(fd >= 0);
-  void* address = mmap(nullptr, sizeof(SmoothScrollIPC), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  assert(address != MAP_FAILED);
-  SessionIpcTestAccess::run(server, *static_cast<SmoothScrollIPC*>(address));
-  SessionIpcTestAccess::testRestartReuse(server, *static_cast<SmoothScrollIPC*>(address));
-  SessionIpcTestAccess::testInterruptedModes(server, *static_cast<SmoothScrollIPC*>(address));
-  SessionIpcTestAccess::testDirectModeRequests(server, *static_cast<SmoothScrollIPC*>(address));
-  assert(munmap(address, sizeof(SmoothScrollIPC)) == 0);
-  assert(close(fd) == 0);
-  assert(shm_unlink(name.c_str()) == 0);
+  char pattern[] = "/tmp/ss-session-ipc-XXXXXX";
+  const std::string dir = mkdtemp(pattern);
+  assert(!dir.empty());
+
+  {
+    IpcServer server{ dir };
+    assert(server.initialize());
+    smooth_scroll_test::IpcTestClient client{ dir };
+    assert(client.handshake());
+
+    // Observe the daemon-written state block read-only.
+    const int fd = open((dir + "/state.shm").c_str(), O_RDONLY);
+    assert(fd >= 0);
+    if (fd < 0)
+      std::abort();
+    void* address = mmap(nullptr, sizeof(SmoothScrollIPC), PROT_READ, MAP_SHARED, fd, 0);
+    assert(address != MAP_FAILED);
+    if (address == MAP_FAILED)
+      std::abort();
+    assert(close(fd) == 0);
+    auto& ipc = *static_cast<SmoothScrollIPC*>(address);
+
+    SessionIpcTestAccess::run(server, ipc, client);
+    SessionIpcTestAccess::testRestartReuse(server, client);
+    SessionIpcTestAccess::testInterruptedModes(server, client);
+    SessionIpcTestAccess::testDirectModeRequests(server, ipc, client);
+    assert(munmap(address, sizeof(SmoothScrollIPC)) == 0);
+  }
+
+  // The orderly shutdown removed both runtime files.
+  assert(access((dir + "/control.sock").c_str(), F_OK) == -1);
+  assert(access((dir + "/state.shm").c_str(), F_OK) == -1);
+  assert(rmdir(dir.c_str()) == 0);
   std::cout << "session_ipc_test: all tests passed\n";
 }

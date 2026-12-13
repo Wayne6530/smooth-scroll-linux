@@ -5,7 +5,6 @@
 
 #include <smooth_scroll/ipc_protocol.h>
 
-#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -34,36 +33,32 @@ struct IpcSnapshot
   uint32_t speed = 0;
 };
 
+// Client for the daemon's authenticated control socket. Connections are lazy and any
+// failed exchange drops them, so a daemon restart is picked up by the next call. The
+// daemon PID inside the state block is informational only; liveness is the connection
+// itself, which the kernel maintains for the peer.
 class IpcClient
 {
 public:
-  explicit IpcClient(const char* name = smooth_scroll::IPC_SHM_NAME) : m_name(name)
-  {
-  }
+  explicit IpcClient(std::string socket_path = smooth_scroll::ipc_socket_path());
   ~IpcClient();
 
   IpcClient(const IpcClient&) = delete;
   IpcClient& operator=(const IpcClient&) = delete;
 
   IpcSnapshot readSnapshot();
-  bool requestStop(const IpcSnapshot& snapshot);
+  bool requestStop([[maybe_unused]] const IpcSnapshot& snapshot);
   bool setRequestedProfile(uint32_t id);
   void close();
 
 private:
   bool connect();
-  bool isMappedValid() const;
+  bool ensureConnected();
+  bool roundTrip(const smooth_scroll::IpcMessage& request, void* response, std::size_t size);
   static IpcSnapshot invalidSnapshot();
-  bool daemonAlive(uint32_t pid);
 
-  std::string m_name;
-  uint32_t m_pid = 0;
-  int m_pidfd = -1;
-  bool m_alive = false;
-  std::chrono::steady_clock::time_point m_nextProbe{};
-
+  std::string m_socketPath;
   int m_fd = -1;
-  smooth_scroll::SmoothScrollIPC* m_ipc = nullptr;
 };
 
 }  // namespace SmoothScrollKWin

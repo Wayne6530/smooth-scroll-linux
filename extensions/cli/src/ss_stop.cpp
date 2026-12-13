@@ -7,12 +7,9 @@
 
 int main()
 {
-  auto* ipc = smooth_scroll::connect_ipc();
-  if (!ipc)
+  smooth_scroll::IpcClient client;
+  if (!client.connect())
     return 1;
 
-  ipc->scroll_id.fetch_add(1, std::memory_order_relaxed);
-
-  munmap(ipc, sizeof(smooth_scroll::SmoothScrollIPC));
-  return 0;
+  return client.brake() ? 0 : 1;
 }

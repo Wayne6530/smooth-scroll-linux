@@ -85,7 +85,10 @@ sudo cmake --install build/kde-setting
 - 简体中文翻译目录：安装到 KDE locale 目录
 
 该辅助程序没有 setuid 位。只有当当前用户无法写入配置文件时，才会通过
-`pkexec` 以 root 身份启动它。
+`pkexec` 以 root 身份启动它。该模块还会为辅助程序安装应用专属的 PolicyKit
+动作（`com.smooth-scroll.config-helper`），因此 `pkexec` 会通过这条规则而不是
+通用 exec 默认规则来授权；保存配置需要管理员认证。本地 PolicyKit 规则仍可
+调整该动作。
 
 打开 **系统设置 → 鼠标和触摸板 → 鼠标滚轮**（英文：**System Settings →
 Mouse & Touchpad → Smooth Scroll**），或者运行：

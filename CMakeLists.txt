@@ -33,7 +33,11 @@ configure_file(
 set(CMAKE_CXX_STANDARD 17)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  add_compile_options(-Wall -Wextra -Wpedantic)
+  add_compile_options(-Wall -Wextra -Wpedantic -fstack-protector-strong -fPIE)
+  add_link_options(-pie -Wl,-z,relro -Wl,-z,now)
+  if(CMAKE_BUILD_TYPE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_compile_definitions(_FORTIFY_SOURCE=2)
+  endif()
 endif()
 
 include(FetchContent)
@@ -41,6 +45,7 @@ FetchContent_Declare(
   tomlplusplus
   GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
   GIT_TAG v3.4.0
+  GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(tomlplusplus)
 

@@ -28,13 +28,20 @@
 #include <smooth_scroll/ipc_protocol.h>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/uio.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
+#include <cstring>
 #include <memory>
 
 namespace SmoothScrollSettings
@@ -100,30 +107,93 @@ QFont smallerFont(const QFont& base, qreal delta)
 
 }  // namespace
 
-// Minimal read-only view of the daemon's shared memory. The page must never
-// write to the segment, so the mapping is PROT_READ only.
+// Minimal read-only view of the daemon's state block. The page must never write to
+// the segment: socket mode receives a read-only descriptor through SCM_RIGHTS from
+// the authenticated control socket and maps it PROT_READ only. Fixture mode, selected
+// by SMOOTH_SCROLL_SHM for tests, maps a regular file directly.
 class LiveSourceReader
 {
 public:
   ~LiveSourceReader() { close(); }
 
-  bool open(const QString& path)
+  // Connects to the control socket, completes the handshake, and attaches the
+  // daemon's read-only state descriptor.
+  bool openSocket(const QString& socket_path)
+  {
+    close();
+
+    const QByteArray native = QFile::encodeName(socket_path);
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+      return false;
+
+    const timeval timeout{ 2, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+    struct sockaddr_un address {};
+    address.sun_family = AF_UNIX;
+    if (static_cast<std::size_t>(native.size()) + 1 > sizeof(address.sun_path))
+    {
+      ::close(fd);
+      return false;
+    }
+    std::memcpy(address.sun_path, native.constData(), native.size() + 1);
+    if (::connect(fd, reinterpret_cast<struct sockaddr*>(&address), sizeof(address)) != 0)
+    {
+      ::close(fd);
+      return false;
+    }
+
+    const smooth_scroll::IpcMessage hello{ smooth_scroll::IPC_MSG_HELLO,
+                                           smooth_scroll::IPC_PROTOCOL_VERSION, 0, 0 };
+    smooth_scroll::IpcMessage response{};
+    if (!writeAll(fd, &hello, sizeof(hello)) || !readAll(fd, &response, sizeof(response)) ||
+        response.type != smooth_scroll::IPC_MSG_READY)
+    {
+      ::close(fd);
+      return false;
+    }
+
+    const smooth_scroll::IpcMessage attach{ smooth_scroll::IPC_MSG_ATTACH, 0, 0, 0 };
+    int segment_fd = -1;
+    if (!writeAll(fd, &attach, sizeof(attach)) || !receiveSegment(fd, &response, &segment_fd) ||
+        response.type != smooth_scroll::IPC_MSG_ACK)
+    {
+      if (segment_fd >= 0)
+        ::close(segment_fd);
+      ::close(fd);
+      return false;
+    }
+
+    void* mapping =
+        ::mmap(nullptr, sizeof(smooth_scroll::SmoothScrollIPC), PROT_READ, MAP_SHARED, segment_fd, 0);
+    ::close(segment_fd);
+    if (mapping == MAP_FAILED)
+    {
+      ::close(fd);
+      return false;
+    }
+
+    m_map = mapping;
+    m_control_fd = fd;
+    return true;
+  }
+
+  // Maps a fixture file. Only tests use this through SMOOTH_SCROLL_SHM.
+  bool openFile(const QString& path)
   {
     close();
 
     const QByteArray native = QFile::encodeName(path);
-    int fd = -1;
-    if (path.startsWith(QLatin1Char('/')) && path.indexOf(QLatin1Char('/'), 1) < 0)
-      fd = ::shm_open(native.constData(), O_RDONLY | O_CLOEXEC, 0);
-    else
-      fd = ::open(native.constData(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(native.constData(), O_RDONLY | O_CLOEXEC);
     if (fd < 0)
       return false;
 
     struct stat info {};
-    const bool sized = ::fstat(fd, &info) == 0
+    const bool regular = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode)
         && info.st_size >= static_cast<off_t>(sizeof(smooth_scroll::SmoothScrollIPC));
-    if (!sized)
+    if (!regular)
     {
       ::close(fd);
       return false;
@@ -139,11 +209,24 @@ public:
     return true;
   }
 
+  // Fixture mode when SMOOTH_SCROLL_SHM is set; the production control socket otherwise.
+  bool open(const QString& source)
+  {
+    if (qEnvironmentVariableIsSet("SMOOTH_SCROLL_SHM"))
+      return openFile(source);
+    return openSocket(source);
+  }
+
   void close()
   {
     if (m_map)
       ::munmap(m_map, sizeof(smooth_scroll::SmoothScrollIPC));
     m_map = nullptr;
+    if (m_control_fd >= 0)
+    {
+      ::close(m_control_fd);
+      m_control_fd = -1;
+    }
   }
 
   bool isOpen() const { return m_map != nullptr; }
@@ -168,11 +251,97 @@ public:
     sample->requestedProfile = ipc->requested_profile_id.load(std::memory_order_relaxed);
     sample->autoScrollOffset = ipc->auto_scroll_offset.load(std::memory_order_relaxed);
     sample->activeProfile = ipc->active_profile_id.load(std::memory_order_relaxed);
-    sample->daemonAlive = processAlive(sample->pid);
+    if (m_control_fd >= 0)
+      // The control connection is the liveness proof; the daemon-written PID is
+      // informational only.
+      sample->daemonAlive = sample->pid != 0 && socketHealthy();
+    else
+      sample->daemonAlive = processAlive(sample->pid);
   }
 
 private:
+  bool socketHealthy() const
+  {
+    pollfd descriptor{ m_control_fd, 0, 0 };
+    if (::poll(&descriptor, 1, 0) <= 0)
+      return false;
+    return (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) == 0;
+  }
+
+  static bool writeAll(int fd, const void* data, std::size_t size)
+  {
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    std::size_t sent = 0;
+    while (sent < size)
+    {
+      const ssize_t result = ::send(fd, bytes + sent, size - sent, MSG_NOSIGNAL);
+      if (result > 0)
+      {
+        sent += static_cast<std::size_t>(result);
+        continue;
+      }
+      if (result == -1 && errno == EINTR)
+        continue;
+      return false;
+    }
+    return true;
+  }
+
+  static bool readAll(int fd, void* data, std::size_t size)
+  {
+    auto* bytes = static_cast<unsigned char*>(data);
+    std::size_t received = 0;
+    while (received < size)
+    {
+      const ssize_t result = ::recv(fd, bytes + received, size - received, 0);
+      if (result > 0)
+      {
+        received += static_cast<std::size_t>(result);
+        continue;
+      }
+      if (result == -1 && errno == EINTR)
+        continue;
+      return false;
+    }
+    return true;
+  }
+
+  // Receives the ATTACH reply together with its SCM_RIGHTS descriptor.
+  static bool receiveSegment(int fd, smooth_scroll::IpcMessage* response, int* segment_fd)
+  {
+    alignas(struct cmsghdr) unsigned char control[CMSG_SPACE(sizeof(int))];
+    struct iovec iov{ response, sizeof(*response) };
+    struct msghdr message {};
+    message.msg_iov = &iov;
+    message.msg_iovlen = 1;
+    message.msg_control = control;
+    message.msg_controllen = sizeof(control);
+
+    ssize_t received = 0;
+    while (received <= 0)
+    {
+      received = ::recvmsg(fd, &message, 0);
+      if (received < 0 && errno == EINTR)
+        continue;
+      if (received <= 0)
+        return false;
+    }
+
+    for (struct cmsghdr* credential = CMSG_FIRSTHDR(&message); credential;
+         credential = CMSG_NXTHDR(&message, credential))
+    {
+      if (credential->cmsg_level == SOL_SOCKET && credential->cmsg_type == SCM_RIGHTS &&
+          credential->cmsg_len == CMSG_LEN(sizeof(int)))
+      {
+        std::memcpy(segment_fd, CMSG_DATA(credential), sizeof(int));
+        return true;
+      }
+    }
+    return false;
+  }
+
   void* m_map = nullptr;
+  int m_control_fd = -1;
 };
 
 namespace
@@ -484,7 +653,7 @@ QString LiveScrollPane::defaultSourcePath()
   const QByteArray override = qgetenv("SMOOTH_SCROLL_SHM");
   if (!override.isEmpty())
     return QString::fromLocal8Bit(override);
-  return QString::fromLatin1(smooth_scroll::IPC_SHM_NAME);
+  return QString::fromStdString(smooth_scroll::ipc_socket_path());
 }
 
 void LiveScrollPane::setSourcePath(const QString& path)

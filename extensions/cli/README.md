@@ -1,6 +1,6 @@
 # CLI Extension
 
-The CLI extension provides small terminal utilities for monitoring and controlling a running `smooth-scroll` daemon through the shared-memory IPC protocol.
+The CLI extension provides small terminal utilities for monitoring and controlling a running `smooth-scroll` daemon through its authenticated Unix-socket control interface.
 
 ## Build
 
@@ -76,6 +76,8 @@ IDs follow configuration order: top-level options are profile 0 and successive
 for compatibility passthrough. `ss-profile --help` prints usage without requiring
 a running daemon. A successful request write does not mean the switch has finished.
 
-The daemon must be running and expose IPC v3 at `/dev/shm/smooth_scroll_shm`.
+The daemon must be running and serve the IPC v4 control socket at
+`/run/smooth-scroll/control.sock`. Set `SMOOTH_SCROLL_RUNTIME_DIR` to point the
+tools at a different runtime directory.
 Avoid competing profile writes from CLI commands while a desktop plugin manages
 selection from the window under the pointer.

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Wayne6530
 
 #include "ipc_server.h"
+#include "ipc_test_client.h"
 
 #ifdef NDEBUG
 #undef NDEBUG
@@ -14,93 +15,239 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace
 {
 
-using smooth_scroll::IPC_STATE_KEYBOARD_PASSTHROUGH;
 using smooth_scroll::IpcServer;
 using smooth_scroll::SmoothScrollIPC;
+using smooth_scroll_test::IpcTestClient;
 
-void testProfileRequestDoesNotBrake()
+std::string makeTempDir()
 {
-  const std::string shm_name = "/smooth_scroll_ipc_test_" + std::to_string(getpid());
-  shm_unlink(shm_name.c_str());
+  char pattern[] = "/tmp/smooth-scroll-ipc-test-XXXXXX";
+  const char* directory = mkdtemp(pattern);
+  assert(directory);
+  if (!directory)
+    std::abort();
+  return directory;
+}
 
+void removeTree(const std::string& directory)
+{
+  unlink((directory + "/control.sock").c_str());
+  unlink((directory + "/state.shm").c_str());
+  rmdir(directory.c_str());
+}
+
+void testHandshakeAndState()
+{
+  const std::string dir = makeTempDir();
   {
-    IpcServer server{ shm_name };
-    const bool initialized = server.initialize();
-    assert(initialized);
-    if (!initialized)
-      std::abort();
+    IpcServer server{ dir };
+    assert(server.initialize());
 
-    const int fd = shm_open(shm_name.c_str(), O_RDWR, 0);
-    assert(fd >= 0);
-    if (fd < 0)
-      std::abort();
-    void* address = mmap(nullptr, sizeof(SmoothScrollIPC), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    assert(address != MAP_FAILED);
-    if (address == MAP_FAILED)
-      std::abort();
-    auto* ipc = static_cast<SmoothScrollIPC*>(address);
+    struct stat info {};
+    assert(stat((dir + "/control.sock").c_str(), &info) == 0);
+    assert(S_ISSOCK(info.st_mode));
+    assert((info.st_mode & 0777) == 0666);
+    assert(stat((dir + "/state.shm").c_str(), &info) == 0);
+    assert(S_ISREG(info.st_mode));
+    assert((info.st_mode & 0777) == 0600);
 
-    assert(!server.directMode());
-    assert(!server.requestedProfileId());
-    assert(!server.checkBrakeRequest());
+    IpcTestClient client{ dir };
+    uint32_t version = 0;
+    uint32_t pid = 0;
+    assert(client.handshake(&version, &pid));
+    assert(version == smooth_scroll::IPC_PROTOCOL_VERSION);
+    assert(pid == static_cast<uint32_t>(getpid()));
 
-    ipc->requested_profile_id.store(1, std::memory_order_relaxed);
-    assert(server.requestedProfileId());
-    assert(!server.checkBrakeRequest());
+    uint32_t words[8] = {};
+    assert(client.get_state(words));
+    assert(words[0] == smooth_scroll::IPC_MAGIC_VERSION_EXPECTED);
+    assert(words[1] == static_cast<uint32_t>(getpid()));
+    assert(words[2] == 0);
+
+    server.setConnected();
+    server.setSpeed(100, true, false);
+    server.setActiveProfileId(3);
+    assert(client.get_state(words));
+    assert(words[2] == (smooth_scroll::IPC_STATE_CONNECTED | smooth_scroll::IPC_STATE_DIRECTION | (100u << 16)));
+    assert(words[6] == 3);
 
     server.setDirectModeConnected();
-    assert(ipc->state_bits.load() == (smooth_scroll::IPC_STATE_CONNECTED | smooth_scroll::IPC_STATE_DIRECT_MODE));
-    server.setDisconnected();
     assert(server.directMode());
-    assert(ipc->state_bits.load() == smooth_scroll::IPC_STATE_DIRECT_MODE);
+    server.setDisconnected();
+    assert(client.get_state(words));
+    assert(words[2] == smooth_scroll::IPC_STATE_DIRECT_MODE);
     server.setDirectModeConnected();
     server.resetMotionState();
-    assert(ipc->state_bits.load() & smooth_scroll::IPC_STATE_DIRECT_MODE);
+    assert(client.get_state(words));
+    assert(words[2] & smooth_scroll::IPC_STATE_DIRECT_MODE);
     server.setConnected();
-    assert(ipc->state_bits.load() == smooth_scroll::IPC_STATE_CONNECTED);
-    server.setDisconnected();
-    assert(ipc->state_bits.load() == 0);
+    assert(client.get_state(words));
+    assert(words[2] == smooth_scroll::IPC_STATE_CONNECTED);
 
-    server.setActiveProfileId(42);
-    assert(ipc->active_profile_id.load() == 42);
-    assert(ipc->requested_profile_id.load() == 1);
     server.setKeyboardPassthrough(true);
-    assert((ipc->state_bits.load(std::memory_order_relaxed) & IPC_STATE_KEYBOARD_PASSTHROUGH) != 0);
+    assert(client.get_state(words));
+    assert(words[2] & smooth_scroll::IPC_STATE_KEYBOARD_PASSTHROUGH);
     server.setKeyboardPassthrough(false);
-    assert((ipc->state_bits.load(std::memory_order_relaxed) & IPC_STATE_KEYBOARD_PASSTHROUGH) == 0);
+    server.setAutoScrollOffset(-123, 456);
+    assert(client.get_state(words));
+    assert(words[5] == smooth_scroll::packAutoScrollOffset(-123, 456));
 
-    ipc->scroll_id.fetch_add(1, std::memory_order_relaxed);
+    // Brake and profile requests travel as authenticated messages, not as segment writes.
+    assert(client.brake());
     assert(server.checkBrakeRequest());
     assert(!server.checkBrakeRequest());
+    assert(server.requestedProfileId() == 0);
+    assert(client.set_profile(2));
+    assert(server.requestedProfileId() == 2);
+    assert(client.get_state(words));
+    assert(words[4] == 2);
+    assert(client.brake());
+    assert(server.checkBrakeRequest());
 
-    server.setDirectModeConnected();
-    if (munmap(address, sizeof(SmoothScrollIPC)) != 0)
-      std::abort();
-    if (close(fd) != 0)
-      std::abort();
+    // ATTACH transfers a read-only descriptor of the daemon-written segment.
+    const int attached = client.attach();
+    assert(attached >= 0);
+    assert((fcntl(attached, F_GETFL) & O_ACCMODE) == O_RDONLY);
+    void* address = mmap(nullptr, sizeof(SmoothScrollIPC), PROT_READ, MAP_SHARED, attached, 0);
+    assert(address != MAP_FAILED);
+    auto* ipc = static_cast<SmoothScrollIPC*>(address);
+    assert(ipc->magic_version.load() == smooth_scroll::IPC_MAGIC_VERSION_EXPECTED);
+    assert(ipc->active_profile_id.load() == 3);
+    assert(munmap(address, sizeof(SmoothScrollIPC)) == 0);
+    assert(close(attached) == 0);
   }
 
+  // An orderly shutdown removes both runtime files.
+  assert(access((dir + "/control.sock").c_str(), F_OK) == -1);
+  assert(access((dir + "/state.shm").c_str(), F_OK) == -1);
+  removeTree(dir);
+}
+
+void testProtocolRejections()
+{
+  const std::string dir = makeTempDir();
   {
-    IpcServer restarted{ shm_name };
-    if (!restarted.initialize())
-      std::abort();
-    assert(!restarted.directMode());
+    IpcServer server{ dir };
+    assert(server.initialize());
+
+    // A stale client version is answered with an error and the connection is closed.
+    IpcTestClient stale{ dir };
+    assert(stale.open());
+    assert(stale.hello(smooth_scroll::IPC_PROTOCOL_VERSION - 1));
+    smooth_scroll::IpcMessage response{};
+    assert(stale.receive(response));
+    assert(response.type == smooth_scroll::IPC_MSG_ERROR);
+    assert(response.arg0 == smooth_scroll::IPC_ERR_VERSION);
+
+    // A request before the handshake is rejected.
+    IpcTestClient impatient{ dir };
+    assert(impatient.open());
+    assert(impatient.send(smooth_scroll::IpcMessage{ smooth_scroll::IPC_MSG_GET_STATE, 0, 0, 0 }));
+    assert(impatient.receive(response));
+    assert(response.type == smooth_scroll::IPC_MSG_ERROR);
+    assert(response.arg0 == smooth_scroll::IPC_ERR_MESSAGE);
+
+    // A second handshake on the same connection is rejected.
+    IpcTestClient abrupt{ dir };
+    assert(abrupt.open());
+    assert(abrupt.hello());
+    smooth_scroll::IpcMessage ready{};
+    assert(abrupt.receive(ready));
+    assert(ready.type == smooth_scroll::IPC_MSG_READY);
+    assert(abrupt.send(smooth_scroll::IpcMessage{ smooth_scroll::IPC_MSG_HELLO, 0, 0, 0 }));
+    assert(abrupt.receive(response));
+    assert(response.type == smooth_scroll::IPC_MSG_ERROR);
+    assert(response.arg0 == smooth_scroll::IPC_ERR_MESSAGE);
+  }
+  removeTree(dir);
+}
+
+void testStaleFilesAreReplaced()
+{
+  const std::string dir = makeTempDir();
+  {
+    // A crashed predecessor can leave junk at both paths; the daemon replaces them.
+    const int junk = open((dir + "/state.shm").c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644);
+    assert(junk >= 0);
+    assert(write(junk, "junk", 4) == 4);
+    assert(close(junk) == 0);
+    const int junk_socket = open((dir + "/control.sock").c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644);
+    assert(junk_socket >= 0);
+    assert(close(junk_socket) == 0);
+
+    IpcServer server{ dir };
+    assert(server.initialize());
+
+    struct stat info {};
+    assert(stat((dir + "/state.shm").c_str(), &info) == 0);
+    assert(S_ISREG(info.st_mode));
+    assert((info.st_mode & 0777) == 0600);
+
+    IpcTestClient client{ dir };
+    assert(client.handshake());
+    uint32_t words[8] = {};
+    assert(client.get_state(words));
+    assert(words[0] == smooth_scroll::IPC_MAGIC_VERSION_EXPECTED);
   }
 
-  if (shm_unlink(shm_name.c_str()) != 0)
-    std::abort();
+  // The replacement is durable: a fresh daemon starts cleanly in the same directory.
+  {
+    IpcServer server{ dir };
+    assert(server.initialize());
+    IpcTestClient client{ dir };
+    assert(client.handshake());
+  }
+  removeTree(dir);
+}
+
+void testSecondInstanceIsRejected()
+{
+  const std::string dir = makeTempDir();
+  {
+    IpcServer first{ dir };
+    assert(first.initialize());
+
+    IpcServer second{ dir };
+    assert(!second.initialize());
+
+    // The running daemon keeps serving and its segment survives the rejected start.
+    IpcTestClient client{ dir };
+    assert(client.handshake());
+    struct stat info {};
+    assert(stat((dir + "/state.shm").c_str(), &info) == 0);
+  }
+  removeTree(dir);
+}
+
+void testRuntimeDirFromEnvironment()
+{
+  const std::string dir = makeTempDir();
+  assert(setenv(smooth_scroll::IPC_RUNTIME_DIR_ENV, dir.c_str(), 1) == 0);
+  {
+    IpcServer server{};
+    assert(server.initialize());
+    IpcTestClient client{ dir };
+    assert(client.handshake());
+  }
+  assert(unsetenv(smooth_scroll::IPC_RUNTIME_DIR_ENV) == 0);
+  removeTree(dir);
 }
 
 }  // namespace
 
 int main()
 {
-  testProfileRequestDoesNotBrake();
+  testHandshakeAndState();
+  testProtocolRejections();
+  testStaleFilesAreReplaced();
+  testSecondInstanceIsRejected();
+  testRuntimeDirFromEnvironment();
   std::cout << "ipc_server_test: all tests passed\n";
   return 0;
 }
