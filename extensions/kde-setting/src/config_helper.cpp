@@ -222,9 +222,13 @@ int main(int argc, char** argv)
     return 2;
   }
 
+  // The KCM never passes --target: under pkexec the helper must only write the installed
+  // configuration. The testing override remains for direct root runs only, so a pkexec
+  // invocation cannot be steered at another file even when the environment survives.
   if (target != installedTarget &&
       ::geteuid() == 0 &&
-      qEnvironmentVariableIntValue("SMOOTH_SCROLL_CONFIG_TESTING") != 1)
+      (qEnvironmentVariableIsSet("PKEXEC_UID") ||
+       qEnvironmentVariableIntValue("SMOOTH_SCROLL_CONFIG_TESTING") != 1))
   {
     QTextStream(stderr) << errorText(QStringLiteral("a custom target is only accepted for testing.")) << '\n';
     return 2;
