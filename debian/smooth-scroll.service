@@ -7,6 +7,20 @@ Type=simple
 ExecStart=/usr/bin/smooth-scroll -c /etc/smooth-scroll/smooth-scroll.toml
 Restart=on-failure
 RestartSec=5s
+# The daemon stays root for /dev/uinput and the input event nodes. The sandbox below
+# restricts the rest of the system: /dev/shm stays writable for the IPC segment
+# (PrivateTmp only covers /tmp and /var/tmp), and the read-only mounts never block
+# reading the configuration.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/dev/shm
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+UMask=0077
 
 [Install]
 WantedBy=graphical.target
